@@ -1,0 +1,9 @@
+/.idea
+/.vscode
+/.fleet
+/dada
+/certs
+.DS_Store
+config.*.toml
+test.go
+/logs

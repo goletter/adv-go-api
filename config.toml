@@ -1,0 +1,23 @@
+# 启动时读取；修改后重启服务生效。
+# 显式命令行参数覆盖对应配置；ADV_ADMIN_TOKEN 非空时覆盖 auth.admin_token。
+
+[server]
+address = "127.0.0.1:8080"
+shutdown_timeout = "10s"
+
+[auth]
+# 填入你自己生成的令牌（例如运行 openssl rand -hex 32）。
+# 留空时禁用管理接口；不要将实际令牌提交到公开仓库。
+admin_token = ""
+
+[proxy]
+# 支持 http、https、socks5、socks5h，也可以启动后通过管理接口添加。
+urls = [
+  # "http://127.0.0.1:7890",
+  # "socks5://127.0.0.1:1080",
+]
+failure_threshold = 3
+cooldown = "30s"
+
+[outbound]
+request_timeout = "15s"
