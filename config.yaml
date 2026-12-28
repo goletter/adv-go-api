@@ -1,0 +1,52 @@
+# 顶层配置由所有环境共用。各环境的差异集中在文件末尾的 environments 中。
+server:
+  address: "127.0.0.1:8080"
+  shutdown_timeout: 10s
+
+auth:
+  # 建议用 ADV_ADMIN_TOKEN 注入。留空时禁用管理接口。
+  admin_token: ""
+
+proxy:
+  # 可在环境配置中用完整列表覆盖，或启动后通过管理接口添加。
+  # urls:
+  #   - "http://127.0.0.1:7890"
+  #   - "socks5://127.0.0.1:1080"
+  urls: []
+  failure_threshold: 3
+  cooldown: 30s
+
+outbound:
+  request_timeout: 15s
+
+log:
+  # 级别支持 debug、info、warn、error，格式支持 json、text。
+  level: info
+  format: json
+  # 设为 "" 时仅输出到标准错误。
+  dir: logs
+
+trace:
+  enabled: true
+  service_name: adv-api
+  # 留空仅在本地关联日志。上报示例 http://127.0.0.1:4318/v1/traces
+  endpoint: ""
+  # 仅用于新链路，已存在的链路沿用上游采样决定。
+  sample_ratio: 1.0
+
+environments:
+  dev:
+    log:
+      level: debug
+      format: text
+      dir: logs/dev
+
+  test:
+    server:
+      address: "127.0.0.1:18080"
+    log:
+      dir: logs/test
+
+  prod:
+    log:
+      dir: logs/prod

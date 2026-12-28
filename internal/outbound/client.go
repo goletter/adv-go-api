@@ -9,20 +9,26 @@ import (
 	"net/url"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
+
 	"adv/pkg/proxypool"
 )
 
 type proxyKey struct{}
 
 type transport struct {
-	pool *proxypool.Pool
-	base *http.Transport
+	pool   *proxypool.Pool
+	base   *http.Transport
+	tracer trace.Tracer
 }
 
 // New returns a reusable client and its idle-connection cleanup function.
 // Transport partitions pooled connections by proxy automatically. No direct
 // fallback or application-level retries are performed.
-func New(pool *proxypool.Pool, timeout time.Duration) (*http.Client, func()) {
+func New(pool *proxypool.Pool, timeout time.Duration, tracer trace.Tracer) (*http.Client, func()) {
 	base := http.DefaultTransport.(*http.Transport).Clone()
 	base.MaxIdleConns = 100
 	base.MaxIdleConnsPerHost = 10
@@ -35,10 +41,29 @@ func New(pool *proxypool.Pool, timeout time.Duration) (*http.Client, func()) {
 		}
 		return proxy, nil
 	}
-	return &http.Client{Transport: &transport{pool: pool, base: base}, Timeout: timeout}, base.CloseIdleConnections
+	return &http.Client{Transport: &transport{pool: pool, base: base, tracer: tracer}, Timeout: timeout}, base.CloseIdleConnections
 }
 
-func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (t *transport) RoundTrip(req *http.Request) (resp *http.Response, err error) {
+	ctx := req.Context()
+	if t.tracer != nil {
+		var span trace.Span
+		ctx, span = t.tracer.Start(ctx, req.Method, trace.WithSpanKind(trace.SpanKindClient),
+			trace.WithAttributes(attribute.String("http.request.method", req.Method),
+				attribute.String("server.address", req.URL.Hostname())))
+		defer func() {
+			if err != nil {
+				// Raw network errors may include the target URL or proxy password.
+				span.SetStatus(codes.Error, "outbound request failed")
+			} else if resp != nil {
+				span.SetAttributes(attribute.Int("http.response.status_code", resp.StatusCode))
+				if resp.StatusCode >= 400 {
+					span.SetStatus(codes.Error, http.StatusText(resp.StatusCode))
+				}
+			}
+			span.End()
+		}()
+	}
 	if err := req.Context().Err(); err != nil {
 		if req.Body != nil {
 			_ = req.Body.Close()
@@ -52,8 +77,15 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		return nil, err
 	}
-	ctx := context.WithValue(req.Context(), proxyKey{}, proxy)
-	resp, err := t.base.RoundTrip(req.Clone(ctx))
+	out := req.Clone(context.WithValue(ctx, proxyKey{}, proxy))
+	if t.tracer != nil {
+		if out.Header == nil {
+			out.Header = make(http.Header)
+		}
+		out.Header.Del("Tracestate")
+		propagation.TraceContext{}.Inject(ctx, propagation.HeaderCarrier(out.Header))
+	}
+	resp, err = t.base.RoundTrip(out)
 	if err != nil {
 		// Attribute only explicit proxy-connection errors to the proxy. Target
 		// failures, TLS errors, and cancellation must not poison shared health.

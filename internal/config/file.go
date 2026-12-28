@@ -3,57 +3,108 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
-	"github.com/pelletier/go-toml/v2"
+	"github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/ast"
+
+	"adv/internal/logging"
 )
 
 type fileConfig struct {
 	Server struct {
-		Address         string `toml:"address"`
-		ShutdownTimeout string `toml:"shutdown_timeout"`
-	} `toml:"server"`
+		Address         string `yaml:"address"`
+		ShutdownTimeout string `yaml:"shutdown_timeout"`
+	} `yaml:"server"`
 	Auth struct {
-		AdminToken string `toml:"admin_token"`
-	} `toml:"auth"`
+		AdminToken adminToken `yaml:"admin_token"`
+	} `yaml:"auth"`
 	Proxy struct {
-		URLs             []string `toml:"urls"`
-		FailureThreshold int      `toml:"failure_threshold"`
-		Cooldown         string   `toml:"cooldown"`
-	} `toml:"proxy"`
+		URLs             []string         `yaml:"urls"`
+		FailureThreshold failureThreshold `yaml:"failure_threshold"`
+		Cooldown         string           `yaml:"cooldown"`
+	} `yaml:"proxy"`
 	Outbound struct {
-		RequestTimeout string `toml:"request_timeout"`
-	} `toml:"outbound"`
+		RequestTimeout string `yaml:"request_timeout"`
+	} `yaml:"outbound"`
+	Log   logging.Config `yaml:"log"`
+	Trace TraceConfig    `yaml:"trace"`
 }
 
-func loadFile(path string, cfg *Config) error {
+// Reject implicit conversions that could change a credential or truncate a
+// fractional failure threshold. Quoted numeric tokens retain leading zeros.
+type adminToken string
+
+func (t *adminToken) UnmarshalYAML(node ast.Node) error {
+	if node.Type() != ast.StringType {
+		return &yaml.UnexpectedNodeTypeError{Actual: node.Type(), Expected: ast.StringType, Token: node.GetToken()}
+	}
+	return yaml.NodeToValue(node, (*string)(t))
+}
+
+type failureThreshold int
+
+func (n *failureThreshold) UnmarshalYAML(node ast.Node) error {
+	if node.Type() != ast.IntegerType {
+		return &yaml.UnexpectedNodeTypeError{Actual: node.Type(), Expected: ast.IntegerType, Token: node.GetToken()}
+	}
+	return yaml.NodeToValue(node, (*int)(n))
+}
+
+func loadFile(path string, explicit bool, cfg *Config) error {
+	if path == "" {
+		return nil
+	}
 	f, err := os.Open(path)
+	if !explicit && os.IsNotExist(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	var values fileConfig
+	var doc struct {
+		Common       fileConfig          `yaml:",inline"`
+		Environments map[string]ast.Node `yaml:"environments"`
+	}
+	values := &doc.Common
 	values.Server.Address = cfg.Address
 	values.Server.ShutdownTimeout = cfg.ShutdownTimeout.String()
-	values.Auth.AdminToken = cfg.AdminToken
+	values.Auth.AdminToken = adminToken(cfg.AdminToken)
 	values.Proxy.URLs = cfg.Proxies
-	values.Proxy.FailureThreshold = cfg.FailureThreshold
+	values.Proxy.FailureThreshold = failureThreshold(cfg.FailureThreshold)
 	values.Proxy.Cooldown = cfg.Cooldown.String()
 	values.Outbound.RequestTimeout = cfg.RequestTimeout.String()
-	if err := toml.NewDecoder(f).DisallowUnknownFields().Decode(&values); err != nil {
-		// TOML errors can contain source text, including credentials. Return only
-		// the source position or a generic message, never the original content.
-		var decodeErr *toml.DecodeError
-		if errors.As(err, &decodeErr) {
-			row, column := decodeErr.Position()
-			return fmt.Errorf("配置文件 %s 第 %d 行第 %d 列格式或字段类型错误", path, row, column)
+	values.Log = cfg.Log
+	values.Trace = cfg.Trace
+	decoder := yaml.NewDecoder(f, yaml.Strict())
+	if err := decoder.Decode(&doc); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil
 		}
-		var unknown *toml.StrictMissingError
-		if errors.As(err, &unknown) {
-			return fmt.Errorf("配置文件 %s 包含未知配置项，请检查字段名称", path)
+		return yamlError(path, err)
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("配置文件 %s 只能包含一个 YAML 文档", path)
+	}
+	// Decode over a copy of the common values so that omitted fields inherit
+	// defaults and explicit false, zero or empty values still override them.
+	for env, node := range doc.Environments {
+		if err := validateEnvironment(env); err != nil {
+			return fmt.Errorf("配置文件 %s 的 environments 配置错误: %w", path, err)
 		}
-		return fmt.Errorf("无法解析配置文件 %s", path)
+		if node == nil {
+			continue // An empty section inherits all common values.
+		}
+		overrides := doc.Common
+		if err := decoder.DecodeFromNode(node, &overrides); err != nil {
+			return yamlError(path, err)
+		}
+		if env == cfg.Env {
+			values = &overrides
+		}
 	}
 	for _, field := range []struct {
 		name   string
@@ -71,8 +122,30 @@ func loadFile(path string, cfg *Config) error {
 		*field.target = duration
 	}
 	cfg.Address = values.Server.Address
-	cfg.AdminToken = values.Auth.AdminToken
+	cfg.AdminToken = string(values.Auth.AdminToken)
 	cfg.Proxies = values.Proxy.URLs
-	cfg.FailureThreshold = values.Proxy.FailureThreshold
+	cfg.FailureThreshold = int(values.Proxy.FailureThreshold)
+	cfg.Log = values.Log
+	cfg.Trace = values.Trace
 	return nil
+}
+
+// Parser errors can quote source lines with credentials. Keep only the location
+// and a fixed description, including for unknown or duplicate keys.
+func yamlError(path string, err error) error {
+	var parseErr yaml.Error
+	if !errors.As(err, &parseErr) {
+		return fmt.Errorf("无法解析配置文件 %s", path)
+	}
+	reason := "格式或字段类型错误"
+	switch parseErr.(type) {
+	case *yaml.UnknownFieldError:
+		reason = "包含未知配置项"
+	case *yaml.DuplicateKeyError:
+		reason = "包含重复配置项"
+	}
+	if token := parseErr.GetToken(); token != nil && token.Position != nil {
+		return fmt.Errorf("配置文件 %s 第 %d 行第 %d 列%s", path, token.Position.Line, token.Position.Column, reason)
+	}
+	return fmt.Errorf("配置文件 %s %s", path, reason)
 }

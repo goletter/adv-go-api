@@ -1,30 +1,18 @@
-package handler
+package router
 
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 
-	"adv/internal/service"
 	"adv/pkg/proxypool"
 )
 
-func request(router http.Handler, method, path, body, token string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(method, path, strings.NewReader(body))
-	if token != "" {
-		r.Header.Set("Authorization", "Bearer "+token)
-	}
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, r)
-	return w
-}
-
 func TestProxyLifecycle(t *testing.T) {
 	pool, _ := proxypool.New(proxypool.Config{})
-	router := NewRouter(service.NewProxyService(pool), "secret")
+	router := testRouter(pool, "secret")
 	for range 2 {
 		w := request(router, "POST", "/api/v1/proxies", `{"url":"http://alice:password@localhost:8080"}`, "secret")
 		if w.Code != http.StatusOK {
@@ -56,10 +44,40 @@ func TestProxyLifecycle(t *testing.T) {
 	}
 }
 
-func TestAuthenticationAndValidation(t *testing.T) {
+func TestProxyVersionsShareState(t *testing.T) {
 	pool, _ := proxypool.New(proxypool.Config{})
-	svc := service.NewProxyService(pool)
-	router := NewRouter(svc, "secret")
+	router := testRouter(pool, "secret")
+	const v1, v2 = "/api/v1/proxies", "/api/v2/proxies"
+	created := request(router, "POST", v2, `{"url":"http://alice:password@localhost:8080"}`, "secret")
+	if created.Code != http.StatusOK {
+		t.Fatalf("v2 add: %d %s", created.Code, created.Body)
+	}
+	legacy := request(router, "GET", v1, "", "secret")
+	current := request(router, "GET", v2, "", "secret")
+	if legacy.Code != http.StatusOK || current.Code != http.StatusOK || legacy.Body.String() != current.Body.String() {
+		t.Fatal("v1 and v2 returned different proxy lists")
+	}
+	if strings.Contains(current.Body.String(), "alice") || strings.Contains(current.Body.String(), "password") {
+		t.Fatal("v2 exposed proxy credentials")
+	}
+	var list struct {
+		Data []proxypool.Status `json:"data"`
+	}
+	if err := json.Unmarshal(legacy.Body.Bytes(), &list); err != nil || len(list.Data) != 1 {
+		t.Fatal("v1 could not read the proxy added through v2")
+	}
+	id := strconv.FormatUint(list.Data[0].ID, 10)
+	if w := request(router, "DELETE", v2+"/"+id, "", "secret"); w.Code != http.StatusOK {
+		t.Fatalf("v2 delete: %d", w.Code)
+	}
+	if w := request(router, "DELETE", v1+"/"+id, "", "secret"); w.Code != http.StatusNotFound {
+		t.Fatal("v1 still sees the proxy deleted through v2")
+	}
+}
+
+func TestProxyAuthenticationAndValidation(t *testing.T) {
+	pool, _ := proxypool.New(proxypool.Config{})
+	router := testRouter(pool, "secret")
 	for _, token := range []string{"", "wrong"} {
 		w := request(router, "POST", "/api/v1/proxies", `{"url":"http://a:80"}`, token)
 		if w.Code != http.StatusUnauthorized {
@@ -68,12 +86,6 @@ func TestAuthenticationAndValidation(t *testing.T) {
 	}
 	if pool.Len() != 0 {
 		t.Fatal("unauthorized request mutated pool")
-	}
-	if w := request(NewRouter(svc, ""), "GET", "/api/v1/proxies", "", "anything"); w.Code != http.StatusServiceUnavailable {
-		t.Fatal("management enabled without token")
-	}
-	if w := request(router, "GET", "/healthz", "", ""); w.Code != http.StatusOK {
-		t.Fatal("health requires authentication")
 	}
 	for _, body := range []string{`{`, `null`, `{}`, `{"url":"ftp://a"}`, `{"url":"http://a","extra":1}`, `{"url":"http://a"} {}`, `{"url":"` + strings.Repeat("a", 17000) + `"}`} {
 		if w := request(router, "POST", "/api/v1/proxies", body, "secret"); w.Code != http.StatusBadRequest {

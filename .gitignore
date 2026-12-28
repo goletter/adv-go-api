@@ -5,5 +5,7 @@
 /certs
 .DS_Store
 config.*.toml
+config.*.yaml
+config.*.yml
 test.go
 /logs

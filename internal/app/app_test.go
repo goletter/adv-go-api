@@ -52,7 +52,7 @@ func TestShutdown(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer a.closeOutbound()
+			defer a.close()
 			started, release := make(chan struct{}), make(chan struct{})
 			finished := make(chan error, 1)
 			a.server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

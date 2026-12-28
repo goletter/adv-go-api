@@ -18,7 +18,7 @@ import (
 
 func TestRotationAndHealth(t *testing.T) {
 	pool, _ := proxypool.New(proxypool.Config{Proxies: []string{"http://a:80", "http://b:80"}, FailureThreshold: 1})
-	client, closeClient := New(pool, time.Second)
+	client, closeClient := New(pool, time.Second, nil)
 	defer closeClient()
 	tr := client.Transport.(*transport)
 	var wg sync.WaitGroup
@@ -66,7 +66,7 @@ func TestRotationAndHealth(t *testing.T) {
 
 func TestEmptyPoolAndCanceledRequest(t *testing.T) {
 	pool, _ := proxypool.New(proxypool.Config{})
-	client, closeClient := New(pool, time.Second)
+	client, closeClient := New(pool, time.Second, nil)
 	defer closeClient()
 	if _, err := client.Get("http://target.invalid"); !errors.Is(err, proxypool.ErrNoProxy) {
 		t.Fatalf("empty pool: %v", err)
@@ -85,7 +85,7 @@ func TestEmptyPoolAndCanceledRequest(t *testing.T) {
 
 func TestProxyDialErrorAffectsHealth(t *testing.T) {
 	pool, _ := proxypool.New(proxypool.Config{Proxies: []string{"http://a:80"}, FailureThreshold: 1})
-	client, closeClient := New(pool, time.Second)
+	client, closeClient := New(pool, time.Second, nil)
 	defer closeClient()
 	client.Transport.(*transport).base.DialContext = func(context.Context, string, string) (net.Conn, error) {
 		return nil, &net.OpError{Op: "dial", Err: errors.New("unavailable")}
@@ -101,7 +101,7 @@ func TestProxyDialErrorAffectsHealth(t *testing.T) {
 
 func TestRoundTripClosesBodyWhenPoolEmpty(t *testing.T) {
 	pool, _ := proxypool.New(proxypool.Config{})
-	client, closeClient := New(pool, time.Second)
+	client, closeClient := New(pool, time.Second, nil)
 	defer closeClient()
 	body := &trackedBody{Reader: strings.NewReader("payload")}
 	req, _ := http.NewRequest("POST", "http://target.invalid", body)
