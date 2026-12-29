@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -39,8 +40,24 @@ func TestTraceRecoveryAndSampling(t *testing.T) {
 		if _, err := trace.TraceIDFromHex(id); err != nil || w.Code != 500 {
 			t.Fatalf("request did not return a valid trace ID and 500: %q, %d", id, w.Code)
 		}
-		if strings.Count(output.String(), `"trace_id":"`+id+`"`) != 3 || strings.Contains(output.String(), "private-") {
-			t.Fatalf("unexpected logs: %s", &output)
+		records := bytes.Split(bytes.TrimSpace(output.Bytes()), []byte("\n"))
+		if len(records) != 3 || strings.Contains(output.String(), "private-") {
+			t.Fatal("unexpected log count or leaked private data")
+		}
+		for i, line := range records {
+			var record struct {
+				TraceID string `json:"trace_id"`
+				Output  struct {
+					TraceID string `json:"trace_id"`
+					Code    int    `json:"code"`
+				} `json:"output"`
+			}
+			if err := json.Unmarshal(line, &record); err != nil || record.TraceID != id {
+				t.Fatalf("log %d missing request trace ID", i)
+			}
+			if i == 2 && (record.Output.TraceID != id || record.Output.Code != 500) {
+				t.Fatal("access log missing recovered error response")
+			}
 		}
 		spans := recorder.Ended()
 		if strings.HasSuffix(parent, "-00") {

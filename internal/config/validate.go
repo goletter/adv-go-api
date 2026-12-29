@@ -31,6 +31,9 @@ func (c Config) Validate() error {
 	if strings.ContainsAny(c.AdminToken, " \t\r\n") {
 		return fmt.Errorf("管理令牌不能包含空白字符")
 	}
+	if err := c.MySQL.Validate(); err != nil {
+		return err
+	}
 	if err := c.Log.Validate(); err != nil {
 		return err
 	}

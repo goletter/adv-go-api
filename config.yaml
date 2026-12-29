@@ -5,7 +5,22 @@ server:
 
 auth:
   # 建议用 ADV_ADMIN_TOKEN 注入。留空时禁用管理接口。
-  admin_token: ""
+  admin_token: "ddssdsdsdsdsdssdsd"
+
+mysql:
+  # 按实际环境覆盖用户名、库名和地址，可用 -mysql-enabled=false 临时关闭。
+  enabled: true
+  host: "127.0.0.1"
+  port: 13306
+  username: "root"
+  # 使用 ADV_MYSQL_PASSWORD 注入密码。
+  password: "TEST-develop123"
+  database: "wewallads_facebook"
+  tls: false
+  connect_timeout: 5s
+  max_open_conns: 20
+  max_idle_conns: 5
+  conn_max_lifetime: 3m
 
 proxy:
   # 可在环境配置中用完整列表覆盖，或启动后通过管理接口添加。

@@ -12,5 +12,5 @@ func Health(w http.ResponseWriter, _ *http.Request) {
 }
 
 func NotFound(w http.ResponseWriter, _ *http.Request) {
-	response.Error(w, http.StatusNotFound, "not_found", "接口不存在")
+	response.Error(w, http.StatusNotFound, "接口不存在")
 }

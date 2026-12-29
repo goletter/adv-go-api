@@ -1,4 +1,4 @@
-// Package app assembles dependencies and owns the service lifecycle.
+// Package app 负责 HTTP 服务的监听和优雅关闭。
 package app
 
 import (
@@ -11,48 +11,21 @@ import (
 	"time"
 
 	"adv/internal/config"
-	"adv/internal/handler"
-	"adv/internal/outbound"
-	"adv/internal/router"
-	"adv/internal/service"
-	"adv/internal/tracing"
-	"adv/pkg/proxypool"
+	"adv/internal/recovery"
 )
 
-// App is assembled once and Run must be called at most once.
+// App 管理一次 HTTP 服务运行周期。
 type App struct {
 	server          *http.Server
 	logger          *slog.Logger
 	shutdownTimeout time.Duration
-	closeOutbound   func()
-	closeTracing    func(context.Context) error
-	// Client is shared by future business services, injected in New.
-	Client *http.Client
 }
 
-func New(cfg config.Config, logger *slog.Logger) (*App, error) {
-	if err := cfg.Validate(); err != nil {
-		return nil, err
-	}
-	if logger == nil {
-		logger = slog.Default()
-	}
-	pool, err := proxypool.New(proxypool.Config{Proxies: cfg.Proxies, FailureThreshold: cfg.FailureThreshold, Cooldown: cfg.Cooldown})
-	if err != nil {
-		return nil, fmt.Errorf("初始化代理池失败: %w", err)
-	}
-	tracer, closeTracing, err := tracing.New(cfg.Trace, cfg.Env)
-	if err != nil {
-		return nil, err
-	}
-	client, closeOutbound := outbound.New(pool, cfg.RequestTimeout, tracer)
-	handlers := router.Handlers{
-		Proxies: handler.NewProxy(service.NewProxyService(pool)),
-	}
+func New(cfg config.Config, logger *slog.Logger, routes http.Handler) *App {
 	return &App{
 		server: &http.Server{
 			Addr:              cfg.Address,
-			Handler:           router.New(logger, tracer, cfg.AdminToken, handlers),
+			Handler:           routes,
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       10 * time.Second,
 			WriteTimeout:      30 * time.Second,
@@ -62,14 +35,10 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		},
 		logger:          logger,
 		shutdownTimeout: cfg.ShutdownTimeout,
-		Client:          client,
-		closeOutbound:   closeOutbound,
-		closeTracing:    closeTracing,
-	}, nil
+	}
 }
 
 func (a *App) Run(ctx context.Context) error {
-	defer a.close()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -80,17 +49,6 @@ func (a *App) Run(ctx context.Context) error {
 	return a.serve(ctx, listener)
 }
 
-func (a *App) close() {
-	a.closeOutbound()
-	// The process signal has already canceled Run's context. Give pending
-	// batches a fresh bounded context after HTTP requests have drained.
-	ctx, cancel := context.WithTimeout(context.Background(), a.shutdownTimeout)
-	defer cancel()
-	if err := a.closeTracing(ctx); err != nil {
-		a.logger.Error("关闭链路追踪失败", "error", err)
-	}
-}
-
 func (a *App) serve(ctx context.Context, listener net.Listener) error {
 	// Request contexts survive the signal during the graceful drain; force
 	// cancellation happens when shutdown finishes or its deadline expires.
@@ -98,7 +56,12 @@ func (a *App) serve(ctx context.Context, listener net.Listener) error {
 	defer cancel()
 	a.server.BaseContext = func(net.Listener) context.Context { return requests }
 	done := make(chan error, 1)
-	go func() { done <- a.server.Serve(listener) }()
+	go func() {
+		// recover 只作用于当前 goroutine，异常时也要通知主流程退出。
+		done <- recovery.Run(a.logger, "HTTP 服务监听异常", func() error {
+			return a.server.Serve(listener)
+		})
+	}()
 	a.logger.Info("HTTP server started", "address", listener.Addr().String())
 	select {
 	case err := <-done:

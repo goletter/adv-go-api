@@ -19,12 +19,25 @@ type fileConfig struct {
 		ShutdownTimeout string `yaml:"shutdown_timeout"`
 	} `yaml:"server"`
 	Auth struct {
-		AdminToken adminToken `yaml:"admin_token"`
+		AdminToken fileString `yaml:"admin_token"`
 	} `yaml:"auth"`
+	MySQL struct {
+		Enabled         bool       `yaml:"enabled"`
+		Host            fileString `yaml:"host"`
+		Port            fileInt    `yaml:"port"`
+		Username        fileString `yaml:"username"`
+		Password        fileString `yaml:"password"`
+		Database        fileString `yaml:"database"`
+		TLS             bool       `yaml:"tls"`
+		ConnectTimeout  string     `yaml:"connect_timeout"`
+		MaxOpenConns    fileInt    `yaml:"max_open_conns"`
+		MaxIdleConns    fileInt    `yaml:"max_idle_conns"`
+		ConnMaxLifetime string     `yaml:"conn_max_lifetime"`
+	} `yaml:"mysql"`
 	Proxy struct {
-		URLs             []string         `yaml:"urls"`
-		FailureThreshold failureThreshold `yaml:"failure_threshold"`
-		Cooldown         string           `yaml:"cooldown"`
+		URLs             []string `yaml:"urls"`
+		FailureThreshold fileInt  `yaml:"failure_threshold"`
+		Cooldown         string   `yaml:"cooldown"`
 	} `yaml:"proxy"`
 	Outbound struct {
 		RequestTimeout string `yaml:"request_timeout"`
@@ -33,20 +46,20 @@ type fileConfig struct {
 	Trace TraceConfig    `yaml:"trace"`
 }
 
-// Reject implicit conversions that could change a credential or truncate a
-// fractional failure threshold. Quoted numeric tokens retain leading zeros.
-type adminToken string
+// Reject implicit conversions that could change credentials or truncate
+// fractional numbers. Quoted numeric strings retain leading zeros.
+type fileString string
 
-func (t *adminToken) UnmarshalYAML(node ast.Node) error {
+func (t *fileString) UnmarshalYAML(node ast.Node) error {
 	if node.Type() != ast.StringType {
 		return &yaml.UnexpectedNodeTypeError{Actual: node.Type(), Expected: ast.StringType, Token: node.GetToken()}
 	}
 	return yaml.NodeToValue(node, (*string)(t))
 }
 
-type failureThreshold int
+type fileInt int
 
-func (n *failureThreshold) UnmarshalYAML(node ast.Node) error {
+func (n *fileInt) UnmarshalYAML(node ast.Node) error {
 	if node.Type() != ast.IntegerType {
 		return &yaml.UnexpectedNodeTypeError{Actual: node.Type(), Expected: ast.IntegerType, Token: node.GetToken()}
 	}
@@ -72,9 +85,20 @@ func loadFile(path string, explicit bool, cfg *Config) error {
 	values := &doc.Common
 	values.Server.Address = cfg.Address
 	values.Server.ShutdownTimeout = cfg.ShutdownTimeout.String()
-	values.Auth.AdminToken = adminToken(cfg.AdminToken)
+	values.Auth.AdminToken = fileString(cfg.AdminToken)
+	values.MySQL.Enabled = cfg.MySQL.Enabled
+	values.MySQL.Host = fileString(cfg.MySQL.Host)
+	values.MySQL.Port = fileInt(cfg.MySQL.Port)
+	values.MySQL.Username = fileString(cfg.MySQL.Username)
+	values.MySQL.Password = fileString(cfg.MySQL.Password)
+	values.MySQL.Database = fileString(cfg.MySQL.Database)
+	values.MySQL.TLS = cfg.MySQL.TLS
+	values.MySQL.ConnectTimeout = cfg.MySQL.ConnectTimeout.String()
+	values.MySQL.MaxOpenConns = fileInt(cfg.MySQL.MaxOpenConns)
+	values.MySQL.MaxIdleConns = fileInt(cfg.MySQL.MaxIdleConns)
+	values.MySQL.ConnMaxLifetime = cfg.MySQL.ConnMaxLifetime.String()
 	values.Proxy.URLs = cfg.Proxies
-	values.Proxy.FailureThreshold = failureThreshold(cfg.FailureThreshold)
+	values.Proxy.FailureThreshold = fileInt(cfg.FailureThreshold)
 	values.Proxy.Cooldown = cfg.Cooldown.String()
 	values.Outbound.RequestTimeout = cfg.RequestTimeout.String()
 	values.Log = cfg.Log
@@ -112,6 +136,8 @@ func loadFile(path string, explicit bool, cfg *Config) error {
 		target *time.Duration
 	}{
 		{"server.shutdown_timeout", values.Server.ShutdownTimeout, &cfg.ShutdownTimeout},
+		{"mysql.connect_timeout", values.MySQL.ConnectTimeout, &cfg.MySQL.ConnectTimeout},
+		{"mysql.conn_max_lifetime", values.MySQL.ConnMaxLifetime, &cfg.MySQL.ConnMaxLifetime},
 		{"proxy.cooldown", values.Proxy.Cooldown, &cfg.Cooldown},
 		{"outbound.request_timeout", values.Outbound.RequestTimeout, &cfg.RequestTimeout},
 	} {
@@ -123,6 +149,15 @@ func loadFile(path string, explicit bool, cfg *Config) error {
 	}
 	cfg.Address = values.Server.Address
 	cfg.AdminToken = string(values.Auth.AdminToken)
+	cfg.MySQL.Enabled = values.MySQL.Enabled
+	cfg.MySQL.Host = string(values.MySQL.Host)
+	cfg.MySQL.Port = int(values.MySQL.Port)
+	cfg.MySQL.Username = string(values.MySQL.Username)
+	cfg.MySQL.Password = string(values.MySQL.Password)
+	cfg.MySQL.Database = string(values.MySQL.Database)
+	cfg.MySQL.TLS = values.MySQL.TLS
+	cfg.MySQL.MaxOpenConns = int(values.MySQL.MaxOpenConns)
+	cfg.MySQL.MaxIdleConns = int(values.MySQL.MaxIdleConns)
 	cfg.Proxies = values.Proxy.URLs
 	cfg.FailureThreshold = int(values.Proxy.FailureThreshold)
 	cfg.Log = values.Log

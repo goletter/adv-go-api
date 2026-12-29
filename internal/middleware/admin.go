@@ -13,13 +13,13 @@ func RequireAdmin(token string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if token == "" {
-			response.Error(w, http.StatusServiceUnavailable, "management_disabled", "尚未配置管理令牌")
+			response.Error(w, http.StatusServiceUnavailable, "尚未配置管理令牌")
 			return
 		}
 		credentials, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok || subtle.ConstantTimeCompare([]byte(credentials), []byte(token)) != 1 {
 			w.Header().Set("WWW-Authenticate", "Bearer")
-			response.Error(w, http.StatusUnauthorized, "unauthorized", "管理令牌无效")
+			response.Error(w, http.StatusUnauthorized, "管理令牌无效")
 			return
 		}
 		next.ServeHTTP(w, r)

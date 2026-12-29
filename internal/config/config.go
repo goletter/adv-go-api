@@ -20,6 +20,7 @@ type Config struct {
 	Cooldown         time.Duration
 	RequestTimeout   time.Duration
 
+	MySQL MySQLConfig
 	Log   logging.Config
 	Trace TraceConfig
 }
@@ -32,6 +33,7 @@ func defaults() Config {
 		FailureThreshold: 3,
 		Cooldown:         30 * time.Second,
 		RequestTimeout:   15 * time.Second,
+		MySQL:            defaultMySQL(),
 		Log:              logging.Config{Level: "info", Format: "json", Dir: "logs"},
 		Trace:            TraceConfig{Enabled: true, ServiceName: "adv-api", SampleRatio: 1},
 	}
@@ -56,6 +58,9 @@ func Load(args []string, getenv func(string) string, output io.Writer) (Config, 
 	}
 
 	overrideEnv(&cfg.AdminToken, getenv("ADV_ADMIN_TOKEN"))
+	if err := cfg.MySQL.applyEnv(getenv); err != nil {
+		return cfg, err
+	}
 	overrideEnv(&cfg.Trace.Endpoint, getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"))
 	if err := cli.apply(); err != nil {
 		return cfg, err

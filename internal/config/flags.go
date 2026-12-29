@@ -45,6 +45,7 @@ func parseFlags(cfg *Config, args []string, output io.Writer) (commandLine, erro
 	setters := make(flagSetters)
 	bind(setters, fs.String, "addr", &cfg.Address, "HTTP 服务监听地址")
 	bind(setters, fs.Duration, "shutdown-timeout", &cfg.ShutdownTimeout, "服务优雅关闭超时")
+	bind(setters, fs.Bool, "mysql-enabled", &cfg.MySQL.Enabled, "启用 MySQL 数据库连接")
 
 	proxies := fs.String("proxies", "", "初始代理 URL，多个用英文逗号分隔")
 	setters["proxies"] = func() error {

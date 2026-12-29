@@ -39,18 +39,18 @@ func (h *Proxy) Add(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&body); err != nil {
-		response.Error(w, http.StatusBadRequest, "invalid_request", "请求体必须是包含 url 的 JSON 对象")
+		response.Error(w, http.StatusBadRequest, "请求体必须是包含 url 的 JSON 对象")
 		return
 	}
 	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		response.Error(w, http.StatusBadRequest, "invalid_request", "请求体只能包含一个 JSON 对象")
+		response.Error(w, http.StatusBadRequest, "请求体只能包含一个 JSON 对象")
 		return
 	}
 	if err := h.proxies.Add(r.Context(), body.URL); err != nil {
 		if errors.Is(err, proxypool.ErrInvalidProxy) {
-			response.Error(w, http.StatusBadRequest, "invalid_proxy", "代理 URL 无效")
+			response.Error(w, http.StatusBadRequest, "代理 URL 无效")
 		} else {
-			response.Error(w, http.StatusInternalServerError, "internal_error", "添加代理失败")
+			response.Error(w, http.StatusInternalServerError, "添加代理失败")
 		}
 		return
 	}
@@ -60,14 +60,14 @@ func (h *Proxy) Add(w http.ResponseWriter, r *http.Request) {
 func (h *Proxy) Remove(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseUint(r.PathValue("id"), 10, 64)
 	if err != nil || id == 0 {
-		response.Error(w, http.StatusBadRequest, "invalid_id", "代理 ID 必须是正整数")
+		response.Error(w, http.StatusBadRequest, "代理 ID 必须是正整数")
 		return
 	}
 	if err := h.proxies.Remove(r.Context(), id); err != nil {
 		if errors.Is(err, service.ErrProxyNotFound) {
-			response.Error(w, http.StatusNotFound, "proxy_not_found", "代理不存在")
+			response.Error(w, http.StatusNotFound, "代理不存在")
 		} else {
-			response.Error(w, http.StatusInternalServerError, "internal_error", "删除代理失败")
+			response.Error(w, http.StatusInternalServerError, "删除代理失败")
 		}
 		return
 	}
