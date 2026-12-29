@@ -11,9 +11,7 @@ import (
 
 	"adv/internal/bootstrap"
 	"adv/internal/config"
-	"adv/internal/global"
 	"adv/internal/recovery"
-	"adv/internal/server"
 )
 
 func main() {
@@ -48,11 +46,10 @@ func run(args []string) (exitCode int) {
 		return 1
 	}
 	routes := bootstrap.SetupRouter(cfg.Auth)
-	httpServer := server.New(cfg.Server, global.Logger, routes)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := httpServer.Run(ctx); err != nil {
+	if err := bootstrap.RunHTTP(ctx, cfg.Server, routes); err != nil {
 		slog.Error("服务运行失败", "error", err)
 		return 1
 	}

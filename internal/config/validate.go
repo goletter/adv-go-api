@@ -2,8 +2,6 @@ package config
 
 import (
 	"fmt"
-	"net"
-	"strconv"
 	"strings"
 )
 
@@ -17,15 +15,10 @@ func validateEnvironment(env string) error {
 }
 
 func (c Config) Validate() error {
-	_, port, err := net.SplitHostPort(c.Server.Address)
-	if err != nil {
-		return fmt.Errorf("监听地址必须采用 host:port 格式")
+	if err := c.Server.Validate(); err != nil {
+		return err
 	}
-	n, err := strconv.Atoi(port)
-	if err != nil || n < 1 || n > 65535 {
-		return fmt.Errorf("监听端口必须在 1 到 65535 之间")
-	}
-	if c.Proxy.FailureThreshold <= 0 || c.Proxy.Cooldown <= 0 || c.Outbound.RequestTimeout <= 0 || c.Server.ShutdownTimeout <= 0 {
+	if c.Proxy.FailureThreshold <= 0 || c.Proxy.Cooldown <= 0 || c.Outbound.RequestTimeout <= 0 {
 		return fmt.Errorf("失败阈值和超时配置必须大于零")
 	}
 	if strings.ContainsAny(c.Auth.AdminToken, " \t\r\n") {

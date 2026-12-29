@@ -13,8 +13,13 @@ import (
 // fileConfig 描述 YAML 的字段及原始类型。时长只在选定运行环境后解析。
 type fileConfig struct {
 	Server struct {
-		Address         string `yaml:"address"`
-		ShutdownTimeout string `yaml:"shutdown_timeout"`
+		Address           string  `yaml:"address"`
+		ReadHeaderTimeout string  `yaml:"read_header_timeout"`
+		ReadTimeout       string  `yaml:"read_timeout"`
+		WriteTimeout      string  `yaml:"write_timeout"`
+		IdleTimeout       string  `yaml:"idle_timeout"`
+		MaxHeaderBytes    fileInt `yaml:"max_header_bytes"`
+		ShutdownTimeout   string  `yaml:"shutdown_timeout"`
 	} `yaml:"server"`
 	Auth struct {
 		AdminToken fileString `yaml:"admin_token"`
@@ -67,6 +72,11 @@ func (n *fileInt) UnmarshalYAML(node ast.Node) error {
 func newFileConfig(cfg *Config) fileConfig {
 	var values fileConfig
 	values.Server.Address = cfg.Server.Address
+	values.Server.ReadHeaderTimeout = cfg.Server.ReadHeaderTimeout.String()
+	values.Server.ReadTimeout = cfg.Server.ReadTimeout.String()
+	values.Server.WriteTimeout = cfg.Server.WriteTimeout.String()
+	values.Server.IdleTimeout = cfg.Server.IdleTimeout.String()
+	values.Server.MaxHeaderBytes = fileInt(cfg.Server.MaxHeaderBytes)
 	values.Server.ShutdownTimeout = cfg.Server.ShutdownTimeout.String()
 	values.Auth.AdminToken = fileString(cfg.Auth.AdminToken)
 	values.MySQL.Enabled = cfg.MySQL.Enabled
@@ -95,6 +105,10 @@ func (values fileConfig) apply(cfg *Config) error {
 		value  string
 		target *time.Duration
 	}{
+		{"server.read_header_timeout", values.Server.ReadHeaderTimeout, &cfg.Server.ReadHeaderTimeout},
+		{"server.read_timeout", values.Server.ReadTimeout, &cfg.Server.ReadTimeout},
+		{"server.write_timeout", values.Server.WriteTimeout, &cfg.Server.WriteTimeout},
+		{"server.idle_timeout", values.Server.IdleTimeout, &cfg.Server.IdleTimeout},
 		{"server.shutdown_timeout", values.Server.ShutdownTimeout, &cfg.Server.ShutdownTimeout},
 		{"mysql.connect_timeout", values.MySQL.ConnectTimeout, &cfg.MySQL.ConnectTimeout},
 		{"mysql.conn_max_lifetime", values.MySQL.ConnMaxLifetime, &cfg.MySQL.ConnMaxLifetime},
@@ -108,6 +122,7 @@ func (values fileConfig) apply(cfg *Config) error {
 		*field.target = duration
 	}
 	cfg.Server.Address = values.Server.Address
+	cfg.Server.MaxHeaderBytes = int(values.Server.MaxHeaderBytes)
 	cfg.Auth.AdminToken = string(values.Auth.AdminToken)
 	cfg.MySQL.Enabled = values.MySQL.Enabled
 	cfg.MySQL.Host = string(values.MySQL.Host)

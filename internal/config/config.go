@@ -20,11 +20,6 @@ type Config struct {
 	Trace    TraceConfig
 }
 
-type ServerConfig struct {
-	Address         string
-	ShutdownTimeout time.Duration
-}
-
 type AuthConfig struct {
 	AdminToken string
 }
@@ -42,7 +37,7 @@ type OutboundConfig struct {
 func defaults() Config {
 	return Config{
 		Env:      "dev",
-		Server:   ServerConfig{Address: "127.0.0.1:8080", ShutdownTimeout: 10 * time.Second},
+		Server:   defaultServer(),
 		MySQL:    defaultMySQL(),
 		Proxy:    ProxyConfig{FailureThreshold: 3, Cooldown: 30 * time.Second},
 		Outbound: OutboundConfig{RequestTimeout: 15 * time.Second},

@@ -7,7 +7,8 @@
 | 需要修改的内容 | 从这里开始 |
 | --- | --- |
 | 启动顺序、进程信号、退出状态 | [main.go](main.go) |
-| 增加共享服务 | [初始化顺序](internal/bootstrap/bootstrap.go) · [组件初始化和清理](internal/bootstrap/services.go) · [共享实例](internal/global/global.go) |
+| HTTP 监听、超时和优雅关闭 | [配置和默认值](internal/config/server.go) · [启动和关闭](internal/bootstrap/server.go) |
+| 增加共享服务 | [初始化顺序](internal/bootstrap/bootstrap.go) · [数据库初始化和清理示例](internal/bootstrap/database.go) · [共享实例](internal/global/global.go) |
 | 注册接口、组装业务依赖 | [v1 路由](internal/router/v1.go) · [依赖组装](internal/bootstrap/router.go) |
 | 账户报表参数与返回值 | [参数校验](internal/request/account_insight.go) · [请求处理](internal/handler/account_insight.go) · [响应格式](internal/response/json.go) |
 | 报表分页与数据库查询 | [分页规则](internal/service/account_insight.go) · [数据模型](internal/model/account_insight.go) · [GORM 查询](internal/repository/account_insight.go) |
@@ -26,7 +27,7 @@ go run . -mysql-enabled=false  # 本地临时跳过 MySQL
 
 默认开发环境下，另开终端执行 `curl http://127.0.0.1:8080/healthz` 检查服务是否启动。按 `Ctrl+C` 可优雅关闭。
 
-`main.go` 中的 `run` 依次执行 `config.Load`、`services.Setup`、`bootstrap.SetupRouter` 和 `httpServer.Run`。每个组件初始化成功时登记清理动作。启动失败或服务退出时，`services.Close` 按逆序释放资源。
+`main.go` 中的 `run` 依次执行 `config.Load`、`services.Setup`、`bootstrap.SetupRouter` 和 `bootstrap.RunHTTP`。每个组件初始化成功时登记清理动作。启动失败或服务退出时，`services.Close` 按逆序释放资源。
 
 | 环境 | `config.yaml` 中的配置项 | 监听地址 | 最低日志级别和格式 | 日志目录 |
 | --- | --- | --- | --- | --- |
@@ -77,12 +78,17 @@ go run . -env prod -config /path/to/config.yaml -addr 127.0.0.1:9090
 | --- | --- | --- |
 | `-env` / `ADV_ENV` | `dev` | 运行环境，可选 `dev`、`test`、`prod` |
 | `-config` | `config.yaml` | 显式指定时仅加载该文件 |
-| `-addr` | `127.0.0.1:8080` | HTTP 监听地址 |
+| `-addr` / `server.address` | `127.0.0.1:8080` | HTTP 监听地址 |
+| `server.read_header_timeout` | `5s` | 读取请求头的超时 |
+| `server.read_timeout` | `10s` | 读取完整请求的超时，包含请求体 |
+| `server.write_timeout` | `30s` | 写入响应的超时 |
+| `server.idle_timeout` | `60s` | 长连接等待下一个请求的超时 |
+| `server.max_header_bytes` | `1048576` | 请求头大小限制，单位为字节 |
+| `-shutdown-timeout` / `server.shutdown_timeout` | `10s` | 优雅关闭等待时间 |
 | `-proxies` | 空 | 初始代理列表，英文逗号分隔 |
 | `-proxy-failures` | `3` | 连续失败阈值 |
 | `-proxy-cooldown` | `30s` | 冷却时间 |
 | `-request-timeout` | `15s` | 出站请求总超时 |
-| `-shutdown-timeout` | `10s` | 优雅关闭等待时间 |
 | `-log-level` / `log.level` | `info` | 最低日志级别，可选 `debug`、`info`、`warn`、`error` |
 | `-log-format` / `log.format` | `json` | 标准错误和文件的输出格式，可选 `json`、`text` |
 | `-log-dir` / `log.dir` | `logs` | 日志目录，相对路径从工作目录解析，设为空字符串可关闭文件输出 |
@@ -290,9 +296,15 @@ ID 在单次进程生命周期内稳定，删除后不复用；重启后重新�
 main.go                     API 入口
 internal/
   config/                   读取配置文件、环境变量、命令行参数并校验
-  bootstrap/                初始化服务、组装依赖、释放资源
+  bootstrap/
+    bootstrap.go            初始化顺序和逆序释放资源
+    logger.go               日志初始化和清理
+    database.go             数据库初始化和清理
+    proxy.go                代理池和出站 HTTP 客户端
+    tracing.go              链路追踪初始化和清理
+    router.go               组装接口依赖
+    server.go               启动 HTTP 监听和优雅关闭
   global/                   进程共用的服务实例
-  server/                   HTTP 监听和优雅关闭
 
   router/                   公开路由和版本化管理接口
   middleware/               鉴权、请求 ID、日志、追踪和异常恢复
@@ -327,7 +339,7 @@ examples/                   Facebook、TikTok 独立示例
 2. 在 `internal/request` 校验入参，在 `internal/handler` 调用业务服务并返回统一响应。
 3. 在 `router.Handlers` 添加处理器字段，在 `internal/bootstrap/router.go` 组装依赖。为已有模块增加方法时通常可以复用现有处理器。
 4. 在 `internal/router/v1.go` 注册管理接口。公开接口单独注册到 `router.New` 的 `root`。目前只启用 v1，`v2.go` 保留示例，启用时需在 `router.New` 显式调用 `registerV2`。
-5. 补充正常请求、缺少令牌、参数错误和业务边界测试。参考 [报表分页测试](internal/handler/account_insight_test.go) 和 [服务组装测试](internal/bootstrap/bootstrap_test.go)。
+5. 补充正常请求、缺少令牌、参数错误和业务边界测试。可参考 [HTTP 中间件测试](internal/middleware/http_test.go) 构造请求和检查响应。
 
 ## 出站请求和关闭行为
 
