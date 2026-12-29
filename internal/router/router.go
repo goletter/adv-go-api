@@ -1,4 +1,4 @@
-// Package router assembles the HTTP routes and their middleware.
+// Package router 注册路由及中间件。
 package router
 
 import (
@@ -23,10 +23,9 @@ func New(logger *slog.Logger, tracer trace.Tracer, adminToken string, handlers H
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", handler.Health)
 
-	// Authenticate the entire API before matching versions, paths or methods.
+	// 所有管理接口先鉴权，再匹配版本、路径和请求方法。
 	api := http.NewServeMux()
 	registerV1(api, handlers)
-	// registerV2(api, handlers)
 	api.HandleFunc("/", handler.NotFound)
 	root.Handle("/api/", middleware.RequireAdmin(adminToken, api))
 

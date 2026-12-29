@@ -43,8 +43,8 @@ func parseFlags(cfg *Config, args []string, output io.Writer) (commandLine, erro
 	fs.StringVar(&cli.path, "config", "config.yaml", "YAML 配置文件路径，空字符串表示不读取文件")
 
 	setters := make(flagSetters)
-	bind(setters, fs.String, "addr", &cfg.Address, "HTTP 服务监听地址")
-	bind(setters, fs.Duration, "shutdown-timeout", &cfg.ShutdownTimeout, "服务优雅关闭超时")
+	bind(setters, fs.String, "addr", &cfg.Server.Address, "HTTP 服务监听地址")
+	bind(setters, fs.Duration, "shutdown-timeout", &cfg.Server.ShutdownTimeout, "服务优雅关闭超时")
 	bind(setters, fs.Bool, "mysql-enabled", &cfg.MySQL.Enabled, "启用 MySQL 数据库连接")
 
 	proxies := fs.String("proxies", "", "初始代理 URL，多个用英文逗号分隔")
@@ -53,12 +53,12 @@ func parseFlags(cfg *Config, args []string, output io.Writer) (commandLine, erro
 		if err != nil {
 			return err
 		}
-		cfg.Proxies = urls
+		cfg.Proxy.URLs = urls
 		return nil
 	}
-	bind(setters, fs.Int, "proxy-failures", &cfg.FailureThreshold, "代理进入冷却的连续失败次数")
-	bind(setters, fs.Duration, "proxy-cooldown", &cfg.Cooldown, "代理失败冷却时间")
-	bind(setters, fs.Duration, "request-timeout", &cfg.RequestTimeout, "出站请求超时")
+	bind(setters, fs.Int, "proxy-failures", &cfg.Proxy.FailureThreshold, "代理进入冷却的连续失败次数")
+	bind(setters, fs.Duration, "proxy-cooldown", &cfg.Proxy.Cooldown, "代理失败冷却时间")
+	bind(setters, fs.Duration, "request-timeout", &cfg.Outbound.RequestTimeout, "出站请求超时")
 
 	bind(setters, fs.String, "log-level", &cfg.Log.Level, "最低日志级别 (debug/info/warn/error)")
 	bind(setters, fs.String, "log-format", &cfg.Log.Format, "日志格式 (json/text)")

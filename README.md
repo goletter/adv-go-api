@@ -1,6 +1,17 @@
 # adv-api
 
-基于 Go 标准库 HTTP 服务的分层单体 API，使用 `go-yaml` 解析配置。当前提供代理管理、统一出站 HTTP 客户端、结构化日志、OpenTelemetry 链路追踪及优雅关闭。代理数据保存在内存中。
+使用 Go 标准库 HTTP 服务和 GORM，提供账户报表查询与代理管理。报表来自 MySQL，代理保存在内存中。
+
+## 代码导航
+
+| 需要修改的内容 | 从这里开始 |
+| --- | --- |
+| 启动顺序、进程信号、退出状态 | [main.go](main.go) |
+| 增加共享服务 | [初始化顺序](internal/bootstrap/bootstrap.go) · [组件初始化和清理](internal/bootstrap/services.go) · [共享实例](internal/global/global.go) |
+| 注册接口、组装业务依赖 | [v1 路由](internal/router/v1.go) · [依赖组装](internal/bootstrap/router.go) |
+| 账户报表参数与返回值 | [参数校验](internal/request/account_insight.go) · [请求处理](internal/handler/account_insight.go) · [响应格式](internal/response/json.go) |
+| 报表分页与数据库查询 | [分页规则](internal/service/account_insight.go) · [数据模型](internal/model/account_insight.go) · [GORM 查询](internal/repository/account_insight.go) |
+| 鉴权、日志、追踪和异常处理 | [管理令牌](internal/middleware/admin.go) · [请求流程](internal/middleware/http.go) · [访问日志](internal/middleware/access.go) · [链路追踪](internal/middleware/trace.go) |
 
 ## 启动与环境
 
@@ -15,7 +26,7 @@ go run . -mysql-enabled=false  # 本地临时跳过 MySQL
 
 默认开发环境下，另开终端执行 `curl http://127.0.0.1:8080/healthz` 检查服务是否启动。按 `Ctrl+C` 可优雅关闭。
 
-启动顺序见 `main.go` 的 `startServer`。加载配置后，依次初始化日志、MySQL、代理池、链路追踪和出站 HTTP 客户端，最后注册路由并监听请求。各步骤实现在 `internal/bootstrap`，中途失败会释放已初始化的资源。
+`main.go` 中的 `run` 依次执行 `config.Load`、`services.Setup`、`bootstrap.SetupRouter` 和 `httpServer.Run`。每个组件初始化成功时登记清理动作。启动失败或服务退出时，`services.Close` 按逆序释放资源。
 
 | 环境 | `config.yaml` 中的配置项 | 监听地址 | 最低日志级别和格式 | 日志目录 |
 | --- | --- | --- | --- | --- |
@@ -276,59 +287,47 @@ ID 在单次进程生命周期内稳定，删除后不复用；重启后重新�
 ## 目录和依赖方向
 
 ```text
-main.go                    启动顺序、进程信号和退出状态
+main.go                     API 入口
 internal/
-  bootstrap/               初始化资源、组装依赖和注册路由
-  global/                  业务代码可直接引用的共享服务
-  app/                     HTTP 服务监听和优雅关闭
-  config/
-    config.go              配置定义、默认值与加载顺序
-    flags.go               命令行参数和显式覆盖
-    file.go                YAML 文件选择、解析和错误脱敏
-    validate.go            环境和通用配置校验
-    mysql.go               MySQL 默认值、环境变量与校验
-    trace.go               追踪配置与校验
-  database/                MySQL 连接池和 GORM 初始化
-  router/
-    router.go              公开路由、管理接口分组、挂载中间件
-    v1.go                  v1 管理接口的方法、路径和处理函数
-    v2.go                  v2 管理接口的方法、路径和处理函数
-  handler/
-    system.go              健康检查、公开路径的 404 响应
-    account_insight.go     账户报表查询参数校验和服务调用
-    proxy.go               代理接口的参数校验和服务调用
-  middleware/
-    http.go                请求 ID、入口追踪、访问日志、异常恢复
-    admin.go               管理接口 Bearer 令牌鉴权
-  response/                handler 和中间件共用的 JSON 响应
-  recovery/                捕获 panic 和记录调用栈
-  logging/                 日志级别、格式、按天写入和请求上下文
-  tracing/                 OpenTelemetry 采样与 OTLP/HTTP 导出
-  service/                 业务操作，不依赖 HTTP handler
-  outbound/                共享 HTTP 客户端和代理健康反馈
-pkg/
-  proxypool/               通用并发安全代理池
+  config/                   读取配置文件、环境变量、命令行参数并校验
+  bootstrap/                初始化服务、组装依赖、释放资源
+  global/                   进程共用的服务实例
+  server/                   HTTP 监听和优雅关闭
+
+  router/                   公开路由和版本化管理接口
+  middleware/               鉴权、请求 ID、日志、追踪和异常恢复
+  request/                  解析和校验查询参数、路径参数及请求体
+  handler/                  调用业务服务并选择 HTTP 状态码
+  response/                 统一 JSON 响应
+
+  service/                  业务规则、分页及所需的数据访问接口
+  model/                    数据记录与查询条件
+  repository/               GORM 查询
+
+  database/                 MySQL 连接池和 GORM 初始化
+  outbound/                 通过代理池发送 HTTP 请求
+  logging/                  日志格式、按天写入和请求上下文
+  tracing/                  OpenTelemetry 采样与导出
+  recovery/                 捕获 panic 和记录调用栈
+pkg/proxypool/              通用并发安全代理池
+examples/                   Facebook、TikTok 独立示例
 ```
 
-`SetupRouter` 组装依赖，`router.New` 创建路由。所有请求先经过 `middleware.HTTP`。公开的 `GET /healthz` 直接进入健康检查，`/api/` 下的请求先经过 `middleware.RequireAdmin`，再匹配具体版本和业务接口。处理函数按 `handler → service → outbound / proxypool` 的方向调用。
+### 跟读一次账户报表请求
 
-保留根目录入口以支持 `go run .`，出现第二个可执行程序时再迁移至 `cmd/server`、`cmd/worker`。
+1. `middleware.HTTP` 创建请求 ID 并开始追踪。`/api/` 下的请求先经过 `RequireAdmin` 鉴权，再匹配 `router/v1.go` 的路由。
+2. `handler.AccountInsight.List` 调用 `request.ParseAccountInsightQuery`，根据参数选择页码或游标模式。
+3. `service.AccountInsightService` 决定是否统计总数，计算查询范围。它通过 `AccountInsightRepository` 接口调用数据层。
+4. `repository.AccountInsight` 使用请求上下文执行 GORM 查询，返回 `model.AccountInsight` 记录。
+5. 处理器通过 `response.OK` 或 `response.Error` 写出响应，中间件记录脱敏后的输入和输出。
 
-## 增加业务
+### 新增业务接口
 
-1. 在 `internal/service` 新增业务服务，按需引用 `global` 包中的实例。需要在测试中替换依赖时，可通过构造函数接收实例。
-2. 在 `internal/handler` 按业务模块添加处理函数，校验参数并使用 `response.OK` 或 `response.Error` 返回结果。
-3. 新模块在 `router.Handlers` 增加对应字段，在 `internal/bootstrap` 的 `SetupRouter` 中构造服务，例如 `service.NewAccountInsightService(global.DB)`。出站请求用 `http.NewRequestWithContext` 传递取消信号，读取后关闭响应体。
-4. 在对应版本的路由文件注册完整的方法和路径。例如仅向 v2 添加接口时，在 `internal/router/v2.go` 的 `registerV2` 中注册。公开接口单独注册到 `root`。
-5. 在 `internal/router` 补充路由测试，覆盖正常请求、缺少令牌和参数错误。
-
-### 新增路由版本
-
-以 v3 为例，在 `internal/router/v3.go` 定义 `registerV3(api *http.ServeMux, h Handlers)`，注册需要开放的 `/api/v3/...` 路径。在 `router.New` 中紧接 `registerV2(api, handlers)` 调用 `registerV3(api, handlers)`，沿用现有鉴权和追踪。兼容接口可复用处理函数，参数或响应格式有变化时为新版本单独实现处理函数，保留旧版本的行为。
-
-确有持久化需求时再增加 `internal/repository`，接口定义在使用方。长任务确定需要异步执行后再设计任务模型和队列。
-
-目前没有任务执行接口或公开 URL 转发接口。后续按真实业务添加。任务私有代理应使用独立池，避免混入共享代理池。
+1. 在 `internal/service` 实现业务规则。涉及数据库时，在 `internal/model` 定义记录和查询条件，在 `internal/repository` 实现查询。只使用内存的功能可参考代理模块。
+2. 在 `internal/request` 校验入参，在 `internal/handler` 调用业务服务并返回统一响应。
+3. 在 `router.Handlers` 添加处理器字段，在 `internal/bootstrap/router.go` 组装依赖。为已有模块增加方法时通常可以复用现有处理器。
+4. 在 `internal/router/v1.go` 注册管理接口。公开接口单独注册到 `router.New` 的 `root`。目前只启用 v1，`v2.go` 保留示例，启用时需在 `router.New` 显式调用 `registerV2`。
+5. 补充正常请求、缺少令牌、参数错误和业务边界测试。参考 [报表分页测试](internal/handler/account_insight_test.go) 和 [服务组装测试](internal/bootstrap/bootstrap_test.go)。
 
 ## 出站请求和关闭行为
 
@@ -339,9 +338,9 @@ pkg/
 ## 验证
 
 ```bash
-go test -race . ./internal/... ./pkg/...
-go vet . ./internal/... ./pkg/...
+go test -race ./...
+go vet ./...
 go build -o /tmp/adv-api .
 ```
 
-HTTP 接口测试使用内存 recorder，出站测试使用 `net.Pipe`，不依赖外部代理或网络监听端口。`adv/facebook` 和 `adv/tiktok` 中的每个示例都有独立的 `main` 函数，可使用 `go test adv/facebook/report.go` 等命令逐文件检查编译。
+接口和分页测试使用内存中的 HTTP 请求和模拟数据，无需启动 MySQL。每个示例都在独立目录下，可用 `go build ./examples/...` 一次检查全部示例的编译。

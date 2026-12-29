@@ -1,4 +1,4 @@
-// Package service implements application operations without HTTP dependencies.
+// Package service 执行业务逻辑，不依赖 HTTP 请求与响应。
 package service
 
 import (

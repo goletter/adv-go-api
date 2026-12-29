@@ -1,4 +1,4 @@
-// Package handler translates HTTP requests into service calls and responses.
+// Package handler 调用业务服务，将结果转换为统一的 HTTP 响应。
 package handler
 
 import (

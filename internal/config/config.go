@@ -1,4 +1,4 @@
-// Package config loads and validates service startup configuration.
+// Package config 负责加载、合并和校验启动配置。
 package config
 
 import (
@@ -8,39 +8,50 @@ import (
 	"adv/internal/logging"
 )
 
+// Config 与配置文件的分组一致，运行期间只读。
 type Config struct {
-	Env string
+	Env      string
+	Server   ServerConfig
+	Auth     AuthConfig
+	MySQL    MySQLConfig
+	Proxy    ProxyConfig
+	Outbound OutboundConfig
+	Log      logging.Config
+	Trace    TraceConfig
+}
 
+type ServerConfig struct {
 	Address         string
 	ShutdownTimeout time.Duration
-	AdminToken      string
+}
 
-	Proxies          []string
+type AuthConfig struct {
+	AdminToken string
+}
+
+type ProxyConfig struct {
+	URLs             []string
 	FailureThreshold int
 	Cooldown         time.Duration
-	RequestTimeout   time.Duration
+}
 
-	MySQL MySQLConfig
-	Log   logging.Config
-	Trace TraceConfig
+type OutboundConfig struct {
+	RequestTimeout time.Duration
 }
 
 func defaults() Config {
 	return Config{
-		Env:              "dev",
-		Address:          "127.0.0.1:8080",
-		ShutdownTimeout:  10 * time.Second,
-		FailureThreshold: 3,
-		Cooldown:         30 * time.Second,
-		RequestTimeout:   15 * time.Second,
-		MySQL:            defaultMySQL(),
-		Log:              logging.Config{Level: "info", Format: "json", Dir: "logs"},
-		Trace:            TraceConfig{Enabled: true, ServiceName: "adv-api", SampleRatio: 1},
+		Env:      "dev",
+		Server:   ServerConfig{Address: "127.0.0.1:8080", ShutdownTimeout: 10 * time.Second},
+		MySQL:    defaultMySQL(),
+		Proxy:    ProxyConfig{FailureThreshold: 3, Cooldown: 30 * time.Second},
+		Outbound: OutboundConfig{RequestTimeout: 15 * time.Second},
+		Log:      logging.Config{Level: "info", Format: "json", Dir: "logs"},
+		Trace:    TraceConfig{Enabled: true, ServiceName: "adv-api", SampleRatio: 1},
 	}
 }
 
-// Load selects the environment first, then layers YAML, environment variables
-// and explicitly supplied flags on top of the built-in defaults.
+// Load 先确定环境，再按默认值、YAML、环境变量、命令行参数的顺序覆盖。
 func Load(args []string, getenv func(string) string, output io.Writer) (Config, error) {
 	cfg := defaults()
 	cli, err := parseFlags(&cfg, args, output)
@@ -57,7 +68,7 @@ func Load(args []string, getenv func(string) string, output io.Writer) (Config, 
 		return cfg, err
 	}
 
-	overrideEnv(&cfg.AdminToken, getenv("ADV_ADMIN_TOKEN"))
+	overrideEnv(&cfg.Auth.AdminToken, getenv("ADV_ADMIN_TOKEN"))
 	if err := cfg.MySQL.applyEnv(getenv); err != nil {
 		return cfg, err
 	}

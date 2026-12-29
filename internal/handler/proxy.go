@@ -2,12 +2,10 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
-	"strconv"
 
+	"adv/internal/request"
 	"adv/internal/response"
 	"adv/internal/service"
 	"adv/pkg/proxypool"
@@ -32,21 +30,12 @@ func (h *Proxy) List(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Proxy) Add(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		URL string `json:"url"`
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&body); err != nil {
-		response.Error(w, http.StatusBadRequest, "请求体必须是包含 url 的 JSON 对象")
+	address, err := request.ParseProxyURL(w, r)
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := decoder.Decode(&struct{}{}); err != io.EOF {
-		response.Error(w, http.StatusBadRequest, "请求体只能包含一个 JSON 对象")
-		return
-	}
-	if err := h.proxies.Add(r.Context(), body.URL); err != nil {
+	if err := h.proxies.Add(r.Context(), address); err != nil {
 		if errors.Is(err, proxypool.ErrInvalidProxy) {
 			response.Error(w, http.StatusBadRequest, "代理 URL 无效")
 		} else {
@@ -58,9 +47,9 @@ func (h *Proxy) Add(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Proxy) Remove(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseUint(r.PathValue("id"), 10, 64)
-	if err != nil || id == 0 {
-		response.Error(w, http.StatusBadRequest, "代理 ID 必须是正整数")
+	id, err := request.ParseProxyID(r.PathValue("id"))
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := h.proxies.Remove(r.Context(), id); err != nil {
