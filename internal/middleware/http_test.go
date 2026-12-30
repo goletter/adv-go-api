@@ -119,7 +119,10 @@ func TestRequestLogger(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest("POST", "/api?token=private-query", strings.NewReader("private-body")))
+	r := httptest.NewRequest("POST", "/api?token=private-query", strings.NewReader("private-body"))
+	r.RemoteAddr = "192.0.2.8:1234"
+	r.Header.Set("User-Agent", "TestClient/1.0")
+	h.ServeHTTP(w, r)
 	id := w.Header().Get("X-Request-ID")
 	if id == "" || strings.Contains(output.String(), "private-") {
 		t.Fatalf("missing ID or sensitive content logged: %s", &output)
@@ -128,12 +131,15 @@ func TestRequestLogger(t *testing.T) {
 	for _, want := range []struct{ msg, level string }{{"business", "INFO"}, {"http request", "WARN"}} {
 		var record struct {
 			RequestID  string `json:"request_id"`
+			ClientIP   string `json:"client_ip"`
+			UserAgent  string `json:"user_agent_original"`
 			Msg, Level string
 		}
 		if err := decoder.Decode(&record); err != nil {
 			t.Fatal(err)
 		}
-		if record.RequestID != id || record.Msg != want.msg || record.Level != want.level {
+		if record.RequestID != id || record.Msg != want.msg || record.Level != want.level ||
+			record.ClientIP != "192.0.2.8" || record.UserAgent != "TestClient/1.0" {
 			t.Fatalf("unexpected record: %+v", record)
 		}
 	}

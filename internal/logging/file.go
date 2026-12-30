@@ -34,7 +34,7 @@ func (w *dailyFile) rotate() error {
 	if err := os.MkdirAll(w.dir, 0700); err != nil {
 		return err
 	}
-	path := filepath.Join(w.dir, "adv-api-"+day+".log")
+	path := filepath.Join(w.dir, "adv-api-"+day+".jsonl")
 	next, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
 		return err

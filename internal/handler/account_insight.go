@@ -12,6 +12,7 @@ import (
 )
 
 type accountInsightService interface {
+	Detail(context.Context, uint64) (*model.AccountInsight, error)
 	List(context.Context, service.AccountInsightQuery) ([]model.AccountInsight, error)
 	ListPage(context.Context, service.AccountInsightQuery) (service.AccountInsightPage, error)
 }
@@ -22,6 +23,20 @@ type AccountInsight struct {
 
 func NewAccountInsight(insights accountInsightService) *AccountInsight {
 	return &AccountInsight{insights: insights}
+}
+
+func (h *AccountInsight) Detail(w http.ResponseWriter, r *http.Request) {
+	id, err := request.ParseAccountInsightID(r.PathValue("id"))
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	row, err := h.insights.Detail(r.Context(), id)
+	if err != nil {
+		writeAccountInsightError(w, err)
+		return
+	}
+	response.OK(w, row)
 }
 
 func (h *AccountInsight) List(w http.ResponseWriter, r *http.Request) {
@@ -39,12 +54,19 @@ func (h *AccountInsight) List(w http.ResponseWriter, r *http.Request) {
 		data, err = h.insights.List(r.Context(), query)
 	}
 	if err != nil {
-		if errors.Is(err, service.ErrDatabaseDisabled) {
-			response.Error(w, http.StatusServiceUnavailable, "MySQL 未启用")
-		} else {
-			response.Error(w, http.StatusInternalServerError, "查询账户报表失败")
-		}
+		writeAccountInsightError(w, err)
 		return
 	}
 	response.OK(w, data)
+}
+
+func writeAccountInsightError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, service.ErrAccountInsightNotFound):
+		response.Error(w, http.StatusNotFound, "账户报表不存在")
+	case errors.Is(err, service.ErrDatabaseDisabled):
+		response.Error(w, http.StatusServiceUnavailable, "MySQL 未启用")
+	default:
+		response.Error(w, http.StatusInternalServerError, "查询账户报表失败")
+	}
 }

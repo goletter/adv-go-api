@@ -11,6 +11,14 @@ import (
 	"adv/internal/service"
 )
 
+func ParseAccountInsightID(raw string) (uint64, error) {
+	id, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil || id == 0 {
+		return 0, errors.New("账户报表 ID 必须是正整数")
+	}
+	return id, nil
+}
+
 // ParseAccountInsightQuery 默认按页码查询，兼容仅传 limit 或 before_id 的游标请求。
 func ParseAccountInsightQuery(raw string) (service.AccountInsightQuery, error) {
 	var query service.AccountInsightQuery

@@ -7,7 +7,10 @@ import (
 	"adv/internal/model"
 )
 
-var ErrDatabaseDisabled = errors.New("MySQL 未启用")
+var (
+	ErrDatabaseDisabled       = errors.New("MySQL 未启用")
+	ErrAccountInsightNotFound = errors.New("账户报表不存在")
+)
 
 const (
 	DefaultAccountInsightLimit = 20
@@ -36,8 +39,10 @@ func (q AccountInsightQuery) pageSize() int {
 	return min(q.Limit, MaxAccountInsightLimit)
 }
 
-// AccountInsightRepository 只需要提供统计和列表查询。未启用 MySQL 时不注入。
+// AccountInsightRepository 未启用 MySQL 时不注入。
 type AccountInsightRepository interface {
+	// FindByID 未找到记录时返回 nil, nil。
+	FindByID(context.Context, uint64) (*model.AccountInsight, error)
 	Count(context.Context, string) (int64, error)
 	List(context.Context, model.AccountInsightFilter) ([]model.AccountInsight, error)
 }
@@ -48,6 +53,20 @@ type AccountInsightService struct {
 
 func NewAccountInsightService(repo AccountInsightRepository) *AccountInsightService {
 	return &AccountInsightService{repo: repo}
+}
+
+func (s *AccountInsightService) Detail(ctx context.Context, id uint64) (*model.AccountInsight, error) {
+	if s.repo == nil {
+		return nil, ErrDatabaseDisabled
+	}
+	row, err := s.repo.FindByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if row == nil {
+		return nil, ErrAccountInsightNotFound
+	}
+	return row, nil
 }
 
 // List 按 ID 游标翻页，无需统计总数。

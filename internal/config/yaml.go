@@ -14,6 +14,7 @@ import (
 type fileConfig struct {
 	Server struct {
 		Address           string  `yaml:"address"`
+		TrustedProxyHops  fileInt `yaml:"trusted_proxy_hops"`
 		ReadHeaderTimeout string  `yaml:"read_header_timeout"`
 		ReadTimeout       string  `yaml:"read_timeout"`
 		WriteTimeout      string  `yaml:"write_timeout"`
@@ -72,6 +73,7 @@ func (n *fileInt) UnmarshalYAML(node ast.Node) error {
 func newFileConfig(cfg *Config) fileConfig {
 	var values fileConfig
 	values.Server.Address = cfg.Server.Address
+	values.Server.TrustedProxyHops = fileInt(cfg.Server.TrustedProxyHops)
 	values.Server.ReadHeaderTimeout = cfg.Server.ReadHeaderTimeout.String()
 	values.Server.ReadTimeout = cfg.Server.ReadTimeout.String()
 	values.Server.WriteTimeout = cfg.Server.WriteTimeout.String()
@@ -122,6 +124,7 @@ func (values fileConfig) apply(cfg *Config) error {
 		*field.target = duration
 	}
 	cfg.Server.Address = values.Server.Address
+	cfg.Server.TrustedProxyHops = int(values.Server.TrustedProxyHops)
 	cfg.Server.MaxHeaderBytes = int(values.Server.MaxHeaderBytes)
 	cfg.Auth.AdminToken = string(values.Auth.AdminToken)
 	cfg.MySQL.Enabled = values.MySQL.Enabled

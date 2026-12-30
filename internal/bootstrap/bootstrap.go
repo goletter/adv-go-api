@@ -4,20 +4,30 @@ package bootstrap
 import (
 	"errors"
 	"log/slog"
+	"net/http"
 	"sync"
 
+	"go.opentelemetry.io/otel/trace"
+	"gorm.io/gorm"
+
 	"adv/internal/config"
-	"adv/internal/recovery"
+	"adv/internal/logging"
+	"adv/pkg/proxypool"
 )
 
-// 同一进程中只有一组 global 实例。
+// Setup 会替换进程默认日志，同一时间只允许一组服务运行。
 var (
 	lifecycle sync.Mutex
 	active    *Services
 )
 
+// Services 持有启动时创建的共享资源，零值可直接调用 Setup。
 type Services struct {
-	cleanups []cleanup
+	db         *gorm.DB // 未启用 MySQL 时为 nil
+	proxyPool  *proxypool.Pool
+	httpClient *http.Client // 通过共享代理池发送请求
+	tracer     trace.Tracer // 未启用链路追踪时为 nil
+	cleanups   []cleanup
 }
 
 type cleanup struct {
@@ -25,12 +35,12 @@ type cleanup struct {
 	close   func() error
 }
 
-// Setup 按依赖顺序初始化。每项成功后立即登记关闭动作。
+// Setup 按依赖顺序初始化，需释放的资源在创建后立即登记关闭动作。
 func (s *Services) Setup(cfg config.Config) error {
 	lifecycle.Lock()
 	defer lifecycle.Unlock()
 	if active != nil {
-		return errors.New("已有服务正在使用全局实例")
+		return errors.New("已有服务正在运行")
 	}
 	active = s
 
@@ -64,9 +74,9 @@ func (s *Services) Close() error {
 	var err error
 	for i := len(s.cleanups) - 1; i >= 0; i-- {
 		c := s.cleanups[i]
-		err = errors.Join(err, recovery.Run(slog.Default(), c.message, c.close))
+		err = errors.Join(err, logging.RunWithRecovery(slog.Default(), c.message, c.close))
 	}
-	s.cleanups = nil
+	*s = Services{}
 	active = nil
 	return err
 }

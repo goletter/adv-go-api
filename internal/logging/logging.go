@@ -53,19 +53,18 @@ type Service struct {
 	file *dailyFile
 }
 
-// New always logs to console. A non-empty Dir also enables daily log files.
+// New 的终端格式由配置决定，文件始终按 JSON Lines 写入。
 func New(cfg Config, console io.Writer) (*Service, error) {
 	opts, err := cfg.options()
 	if err != nil {
 		return nil, err
 	}
-	handler := func(w io.Writer) slog.Handler {
-		if strings.EqualFold(cfg.Format, "text") {
-			return slog.NewTextHandler(w, &opts)
-		}
-		return slog.NewJSONHandler(w, &opts)
+	var screen slog.Handler
+	if strings.EqualFold(cfg.Format, "text") {
+		screen = slog.NewTextHandler(console, &opts)
+	} else {
+		screen = slog.NewJSONHandler(console, &opts)
 	}
-	screen := handler(console)
 	service := &Service{Logger: slog.New(screen)}
 	if cfg.Dir != "" {
 		file, err := openDailyFile(cfg.Dir, service.Logger)
@@ -73,7 +72,7 @@ func New(cfg Config, console io.Writer) (*Service, error) {
 			return nil, err
 		}
 		service.file = file
-		service.Logger = slog.New(slog.NewMultiHandler(screen, handler(file)))
+		service.Logger = slog.New(slog.NewMultiHandler(screen, slog.NewJSONHandler(file, &opts)))
 	}
 	return service, nil
 }

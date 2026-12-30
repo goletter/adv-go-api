@@ -44,6 +44,7 @@ func parseFlags(cfg *Config, args []string, output io.Writer) (commandLine, erro
 
 	setters := make(flagSetters)
 	bind(setters, fs.String, "addr", &cfg.Server.Address, "HTTP 服务监听地址")
+	bind(setters, fs.Int, "trusted-proxy-hops", &cfg.Server.TrustedProxyHops, "请求日志信任的反向代理跳数，0 表示忽略转发头")
 	bind(setters, fs.Duration, "shutdown-timeout", &cfg.Server.ShutdownTimeout, "服务优雅关闭超时")
 	bind(setters, fs.Bool, "mysql-enabled", &cfg.MySQL.Enabled, "启用 MySQL 数据库连接")
 
@@ -61,7 +62,7 @@ func parseFlags(cfg *Config, args []string, output io.Writer) (commandLine, erro
 	bind(setters, fs.Duration, "request-timeout", &cfg.Outbound.RequestTimeout, "出站请求超时")
 
 	bind(setters, fs.String, "log-level", &cfg.Log.Level, "最低日志级别 (debug/info/warn/error)")
-	bind(setters, fs.String, "log-format", &cfg.Log.Format, "日志格式 (json/text)")
+	bind(setters, fs.String, "log-format", &cfg.Log.Format, "终端日志格式 (json/text)，文件固定为 JSON Lines")
 	bind(setters, fs.String, "log-dir", &cfg.Log.Dir, "日志目录，空字符串表示仅输出到标准错误")
 
 	bind(setters, fs.Bool, "trace-enabled", &cfg.Trace.Enabled, "启用 HTTP 链路追踪")

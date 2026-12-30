@@ -1,0 +1,72 @@
+name: adv-api
+
+x-logs: &logs
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-api: &api
+  pull_policy: never
+  # API 不直接发布端口，网关负责重写转发头。
+  command: ["-addr=0.0.0.0:8080", "-log-dir=", "-trusted-proxy-hops=1"]
+  build:
+    context: ../..
+    dockerfile: deploy/docker/Dockerfile
+    args:
+      GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+  environment:
+    ADV_ENV: ${ADV_ENV:-prod}
+    TZ: ${TZ:-Asia/Shanghai}
+    ADV_ADMIN_TOKEN: ${ADV_ADMIN_TOKEN:-}
+    ADV_MYSQL_ENABLED: ${ADV_MYSQL_ENABLED:-}
+    ADV_MYSQL_HOST: ${ADV_MYSQL_HOST:-}
+    ADV_MYSQL_PORT: ${ADV_MYSQL_PORT:-}
+    ADV_MYSQL_USERNAME: ${ADV_MYSQL_USERNAME:-}
+    ADV_MYSQL_PASSWORD: ${ADV_MYSQL_PASSWORD:-}
+    ADV_MYSQL_DATABASE: ${ADV_MYSQL_DATABASE:-}
+    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  stop_signal: SIGTERM
+  restart: unless-stopped
+  # HTTP 请求和追踪数据各有一次 shutdown_timeout，默认各 10 秒。
+  stop_grace_period: 30s
+  logging: *logs
+
+services:
+  api:
+    <<: *api
+    image: adv-api:local
+
+  api-next:
+    <<: *api
+    image: adv-api:next
+
+  gateway:
+    image: caddy:2.11.9-alpine
+    command: ["caddy", "run", "--resume", "--config", "/etc/caddy/Caddyfile"]
+    ports:
+      - "${ADV_BIND_IP:-127.0.0.1}:${ADV_PORT:-8080}:8080"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - gateway_config:/config
+    read_only: true
+    tmpfs:
+      - /data
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    stop_grace_period: 50s
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "2", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+    logging: *logs
+
+volumes:
+  gateway_config:

@@ -10,6 +10,7 @@ import (
 // ServerConfig 定义 HTTP 监听、请求超时和优雅关闭参数。
 type ServerConfig struct {
 	Address           string
+	TrustedProxyHops  int
 	ReadHeaderTimeout time.Duration
 	ReadTimeout       time.Duration
 	WriteTimeout      time.Duration
@@ -40,6 +41,8 @@ func (c ServerConfig) Validate() error {
 		return errors.New("监听端口必须在 1 到 65535 之间")
 	}
 	switch {
+	case c.TrustedProxyHops < 0:
+		return errors.New("server.trusted_proxy_hops 不能为负数")
 	case c.ReadHeaderTimeout <= 0:
 		return errors.New("server.read_header_timeout 必须大于零")
 	case c.ReadTimeout <= 0:

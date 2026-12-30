@@ -1,0 +1,412 @@
+openapi: 3.0.3
+info:
+  title: adv-api
+  version: v1
+  description: 账户报表查询、内存代理管理和公开健康检查。管理接口需提供 Bearer 令牌。
+servers:
+  - url: http://127.0.0.1:8080
+    description: 本机默认地址
+security:
+  - adminToken: []
+tags:
+  - name: 系统
+  - name: 账户报表
+  - name: 代理管理
+paths:
+  /healthz:
+    get:
+      tags: [系统]
+      operationId: getHealth
+      summary: 检查 HTTP 服务
+      description: 不查询数据库，不检查代理端点。
+      security: []
+      responses:
+        '200':
+          description: 服务可响应
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+            X-Trace-ID:
+              $ref: '#/components/headers/TraceID'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        type: object
+                        required: [status]
+                        properties:
+                          status: {type: string, enum: [ok]}
+  /api/v1/account-insights:
+    get:
+      tags: [账户报表]
+      operationId: listAccountInsights
+      summary: 按记录 ID 倒序查询账户报表
+      description: |
+        默认按页码返回对象。仅使用 limit 或 before_id 进行分页时返回数组。
+        page 与 limit 同传时仍返回对象。每个参数最多出现一次，不接受未知参数。
+      parameters:
+        - name: code
+          in: query
+          description: 保留前导零，省略或为空时查询所有账户。
+          schema: {type: string, maxLength: 100, example: '001'}
+        - name: page
+          in: query
+          description: 页码模式从第 1 页开始。不能与 before_id 同传。
+          schema: {type: integer, minimum: 1}
+        - name: page_size
+          in: query
+          description: 页码模式每页条数，默认 20。不能与 limit 或 before_id 同传。
+          schema: {type: integer, minimum: 1, maximum: 100}
+        - name: before_id
+          in: query
+          description: 游标上界，不包含该记录。0 表示从最新记录开始，不能与 page 或 page_size 同传。
+          schema: {type: integer, minimum: 0, maximum: 18446744073709551615}
+        - name: limit
+          in: query
+          description: 游标模式每次返回的最大条数，默认 20。与 page 同传时作为每页条数。
+          schema: {type: integer, minimum: 1, maximum: 100}
+      responses:
+        '200':
+          description: 页码模式返回分页对象，游标模式返回记录数组。
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+            X-Trace-ID:
+              $ref: '#/components/headers/TraceID'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        oneOf:
+                          - $ref: '#/components/schemas/AccountPage'
+                          - $ref: '#/components/schemas/AccountList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/account-insights/{id}:
+    get:
+      tags: [账户报表]
+      operationId: getAccountInsight
+      summary: 查询单条账户报表详情
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 账户报表列表返回的记录 ID。
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 18446744073709551615
+            example: 100
+      responses:
+        '200':
+          description: 返回该 ID 对应的单条报表记录。
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+            X-Trace-ID:
+              $ref: '#/components/headers/TraceID'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/AccountInsight'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/proxies:
+    get:
+      tags: [代理管理]
+      operationId: listProxies
+      summary: 列出当前进程的代理和冷却状态
+      responses:
+        '200':
+          description: 地址不含用户名和密码，空池返回空数组。
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+            X-Trace-ID:
+              $ref: '#/components/headers/TraceID'
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Success'
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Proxy'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    post:
+      tags: [代理管理]
+      operationId: addProxy
+      summary: 添加代理
+      description: 请求体最大 16 KiB。重复添加同一地址时保留原有 ID 和健康状态。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              additionalProperties: false
+              properties:
+                url:
+                  type: string
+                  format: uri
+                  description: 支持 http、https、socks5、socks5h。不接受查询参数、片段及根路径以外的路径。
+                  example: http://127.0.0.1:7890
+      responses:
+        '200':
+          $ref: '#/components/responses/Changed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/v1/proxies/{id}:
+    delete:
+      tags: [代理管理]
+      operationId: removeProxy
+      summary: 按 ID 删除当前进程中的代理
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 从当前进程的代理列表获取，重启后需重新查询。
+          schema:
+            $ref: '#/components/schemas/ProxyID'
+      responses:
+        '200':
+          $ref: '#/components/responses/Changed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  securitySchemes:
+    adminToken:
+      type: http
+      scheme: bearer
+      description: 使用服务启动时配置的管理令牌。
+  headers:
+    RequestID:
+      description: 服务进程内分配的请求 ID
+      schema: {type: string, example: '1'}
+    TraceID:
+      description: 关闭追踪时省略
+      schema: {type: string, pattern: '^[0-9a-f]{32}$'}
+    NoStore:
+      schema: {type: string, enum: [no-store]}
+  responses:
+    Changed:
+      description: 操作成功，data 为 null。
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+        X-Trace-ID:
+          $ref: '#/components/headers/TraceID'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Success'
+              - type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/NullData'
+    BadRequest:
+      description: 参数或请求体无效
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+        X-Trace-ID:
+          $ref: '#/components/headers/TraceID'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: 管理令牌无效
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+        X-Trace-ID:
+          $ref: '#/components/headers/TraceID'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        WWW-Authenticate:
+          schema: {type: string, example: Bearer}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: 请求的报表记录或代理不存在
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+        X-Trace-ID:
+          $ref: '#/components/headers/TraceID'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ServerError:
+      description: 服务内部错误
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+        X-Trace-ID:
+          $ref: '#/components/headers/TraceID'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unavailable:
+      description: 尚未配置管理令牌，或报表依赖的 MySQL 未启用
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+        X-Trace-ID:
+          $ref: '#/components/headers/TraceID'
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    TraceID:
+      type: string
+      description: 与 X-Trace-ID 一致，关闭追踪时为空字符串。
+      pattern: '^([0-9a-f]{32})?$'
+      example: '11112222333344445555666677778888'
+    NullData:
+      type: string
+      nullable: true
+      enum: [null]
+    Success:
+      type: object
+      required: [code, message, trace_id]
+      properties:
+        code: {type: integer, enum: [200]}
+        message: {type: string, enum: ['']}
+        trace_id:
+          $ref: '#/components/schemas/TraceID'
+    Error:
+      type: object
+      required: [code, data, message, trace_id]
+      properties:
+        code:
+          type: integer
+          enum: [400, 401, 404, 405, 500, 503]
+          description: 与 HTTP 状态码一致
+        data:
+          $ref: '#/components/schemas/NullData'
+        message: {type: string, example: 'page 必须是正整数'}
+        trace_id:
+          $ref: '#/components/schemas/TraceID'
+    AccountInsight:
+      type: object
+      required: [id, name, code, spend, start_at, end_at]
+      properties:
+        id: {type: integer, minimum: 0, example: 100}
+        name: {type: string, example: 示例账户}
+        code: {type: string, example: '001'}
+        spend: {type: string, example: '12.30'}
+        start_at: {type: string, format: date-time, nullable: true}
+        end_at: {type: string, format: date-time, nullable: true}
+    AccountList:
+      type: array
+      items:
+        $ref: '#/components/schemas/AccountInsight'
+    AccountPage:
+      type: object
+      required: [list, page, page_size, total, total_pages]
+      properties:
+        list:
+          $ref: '#/components/schemas/AccountList'
+        page: {type: integer, minimum: 1}
+        page_size: {type: integer, minimum: 1, maximum: 100}
+        total: {type: integer, format: int64, minimum: 0}
+        total_pages: {type: integer, format: int64, minimum: 0}
+    ProxyID:
+      type: integer
+      minimum: 1
+      maximum: 18446744073709551615
+      example: 1
+    Proxy:
+      type: object
+      required: [id, url, failures, available]
+      properties:
+        id:
+          $ref: '#/components/schemas/ProxyID'
+        url: {type: string, format: uri, example: 'http://127.0.0.1:7890'}
+        failures: {type: integer, minimum: 0, example: 0}
+        available:
+          type: boolean
+          description: 表示当前是否允许参与轮询。
+        cooldown_until:
+          type: string
+          format: date-time
+          description: 仅在冷却期间返回此字段。

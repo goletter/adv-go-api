@@ -19,12 +19,16 @@ func startRequestSpan(ctx context.Context, tracer trace.Tracer, r *http.Request,
 		trace.WithAttributes(attribute.String("http.request.method", r.Method), attribute.String("request_id", id)))
 }
 
-func finishRequestSpan(span trace.Span, r *http.Request, status int, aborted bool) {
-	// 匹配完成后从 Pattern 获取路由模板，避免将原始 URL 或凭据写入追踪。
-	route := r.Pattern
-	if _, path, ok := strings.Cut(route, " "); ok {
-		route = path
+// 路由匹配完成后，去掉 Pattern 中的方法前缀，保留路径模板。
+func routePattern(r *http.Request) string {
+	if _, path, ok := strings.Cut(r.Pattern, " "); ok {
+		return path
 	}
+	return r.Pattern
+}
+
+func finishRequestSpan(span trace.Span, r *http.Request, status int, aborted bool) {
+	route := routePattern(r)
 	if route != "" {
 		span.SetName(r.Method + " " + route)
 		span.SetAttributes(attribute.String("http.route", route))

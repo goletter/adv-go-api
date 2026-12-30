@@ -1,0 +1,140 @@
+# 配置参考
+
+[文档首页](README.md) · [Docker 部署](../deploy/docker/README.md) · [运行与排障](operations.md)
+
+## 配置加载
+
+先按 `-env`、`ADV_ENV`、`dev` 的顺序确定环境，可选 `dev`、`test`、`prod`。然后按以下优先级取值，从高到低排列。
+
+1. 显式传入的命令行参数，包括 `false`、`0` 和空字符串。
+2. 非空环境变量。空值不会清除文件里的令牌或密码。
+3. YAML 中所选环境的 `environments.<环境>` 配置。
+4. YAML 顶层共用配置。
+5. [程序内置默认值](../internal/config/config.go)。
+
+未传 `-config` 时从当前工作目录读取 `config.yaml`，缺失时沿用内置默认值。显式指定路径时只读取该文件，文件不存在会报错。`-config=` 跳过文件，环境变量仍生效。配置在启动时加载，修改后需要重启。
+
+| 启动方式 | 配置来源 | 默认监听和日志 |
+| --- | --- | --- |
+| `go run main.go -config=` | 内置默认值和环境变量 | `127.0.0.1:8080`，INFO JSON，`logs` |
+| `go run main.go -env dev` | 仓库配置的 dev 段及共用配置 | `127.0.0.1:8080`，DEBUG JSON，`logs/dev` |
+| `go run main.go -env test` | 仓库配置的 test 段及共用配置 | `127.0.0.1:18080`，INFO JSON，`logs/test` |
+| `ADV_ENV=prod go run main.go` | 仓库配置的 prod 段及共用配置 | `127.0.0.1:8080`，INFO JSON，`logs/prod` |
+| [Docker Compose](../deploy/docker/docker-compose.yaml) | 内置配置、容器环境变量及镜像启动参数 | 容器内 `0.0.0.0:8080`，宿主机 `127.0.0.1:8080`，只写标准错误 |
+
+仓库配置启用了 MySQL，使用前请检查连接目标和鉴权设置。仅测试本地接口可按[本地联调](README.md#本地联调)跳过仓库配置。Compose 默认不挂载该文件，`ADV_PORT` 和 `ADV_BIND_IP` 只影响端口发布。
+
+## YAML 配置
+
+下面是独立的 `config.local.yaml` 示例。顶层字段由所有环境继承。所选环境可覆盖单个字段，`proxy.urls` 会整组替换，`[]` 可清空。加载器只接受一个 YAML 文档，未知字段、重复键和未知环境名都会导致启动失败。
+
+```yaml
+server:
+  address: "127.0.0.1:8080"
+mysql:
+  enabled: false
+log:
+  dir: ""
+proxy:
+  urls: []
+environments:
+  dev:
+    log:
+      level: debug
+  test:
+    server:
+      address: "127.0.0.1:18080"
+    proxy:
+      urls:
+        - "http://127.0.0.1:7890"
+        - "socks5://127.0.0.1:1080"
+```
+
+```sh
+go run main.go -h
+go run main.go -env test -config config.local.yaml
+```
+
+以下各表列出**内置默认值**。时长使用带单位的字符串，例如 `500ms`、`5s`、`3m`。管理令牌、密码和含凭据的代理地址请通过运行环境或私有文件提供。YAML 中的字符串凭据建议加引号，避免被解析为数字或布尔值。
+
+## HTTP 与鉴权
+
+| YAML 字段 | 参数或环境变量 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `server.address` | `-addr` | `127.0.0.1:8080` | 端口为 1 到 65535 |
+| `server.trusted_proxy_hops` | `-trusted-proxy-hops` | `0` | 访问日志信任的反向代理跳数，不能为负数，见[可信代理](#可信代理) |
+| `server.read_header_timeout` | — | `5s` | 读取请求头 |
+| `server.read_timeout` | — | `10s` | 读取完整请求，包含请求体 |
+| `server.write_timeout` | — | `30s` | 写入响应 |
+| `server.idle_timeout` | — | `60s` | 等待同一连接的下一个请求 |
+| `server.max_header_bytes` | — | `1048576` | 请求头上限，单位为字节 |
+| `server.shutdown_timeout` | `-shutdown-timeout` | `10s` | HTTP 关闭与追踪刷新各使用一次 |
+| `auth.admin_token` | `ADV_ADMIN_TOKEN` | 空 | 不允许空格、制表符或换行，留空时管理接口返回 503 |
+
+超时和请求头上限均须大于零。每个环境建议使用独立令牌，可用 `openssl rand -hex 32` 生成。对外部署时通过 HTTPS 反向代理传递管理令牌。
+
+### 可信代理
+
+默认忽略转发头，`client_ip` 取自直接连接。只有 API 无法被客户端绕过代理直接访问，且所有入口都经过固定数量的可信代理时，才将 `server.trusted_proxy_hops` 设为对应跳数。代理需正确维护 [X-Forwarded-For](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-Forwarded-For#trusted_proxy_count) 和 X-Forwarded-Proto。
+
+例如配置为 `1` 时，日志从 X-Forwarded-For 最右侧取一个 IP。配置为 `2` 时，取倒数第二个 IP。所需地址缺失或格式无效时，回退到直连 IP 和连接协议。地址有效时，单个值为 `http` 或 `https` 的 X-Forwarded-Proto 可覆盖日志的 `scheme`。此设置只影响日志，不参与鉴权。
+
+## MySQL
+
+| YAML 字段 | 参数或环境变量 | 默认值 |
+| --- | --- | --- |
+| `mysql.enabled` | `-mysql-enabled` / `ADV_MYSQL_ENABLED` | `false` |
+| `mysql.host` | `ADV_MYSQL_HOST` | `127.0.0.1` |
+| `mysql.port` | `ADV_MYSQL_PORT` | `3306` |
+| `mysql.username` | `ADV_MYSQL_USERNAME` | 空 |
+| `mysql.password` | `ADV_MYSQL_PASSWORD` | 空 |
+| `mysql.database` | `ADV_MYSQL_DATABASE` | 空 |
+| `mysql.tls` | — | `false` |
+| `mysql.connect_timeout` | — | `5s` |
+| `mysql.max_open_conns` | — | `20` |
+| `mysql.max_idle_conns` | — | `5` |
+| `mysql.conn_max_lifetime` | — | `3m` |
+
+使用已有的测试库时，在当前终端预先设置 `ADV_MYSQL_PASSWORD` 和 `ADV_ADMIN_TOKEN`，按需替换下列地址、用户名和库名。
+
+```sh
+ADV_MYSQL_ENABLED=true ADV_MYSQL_HOST=127.0.0.1 ADV_MYSQL_PORT=3306 \
+ADV_MYSQL_USERNAME=adv ADV_MYSQL_DATABASE=adv_dev \
+go run main.go -config= -log-dir=
+```
+
+启用后用户名、库名不能为空，最大连接数和连接时限须为正数，空闲连接数应在 0 和最大连接数之间。连接使用 `utf8mb4`，时间按进程本地时区解析，`mysql.tls: true` 启用 TLS 及服务端证书校验。
+
+服务启动时检查连接，连接失败则退出。程序不会建库、建表或执行迁移。报表需要对 `account_insights` 表的读取权限，按 `code` 筛选，按 `id` 倒序排列。可在测试库执行以下只读查询核对[报表模型](../internal/model/account_insight.go)所需的列。
+
+```sql
+SELECT id, name, code, spend, start_at, end_at
+FROM account_insights
+ORDER BY id DESC
+LIMIT 1;
+```
+
+## 代理和出站请求
+
+| YAML 字段 | 命令行参数 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `proxy.urls` | `-proxies` | 空列表 | 参数用英文逗号分隔，`-proxies=` 清空 |
+| `proxy.failure_threshold` | `-proxy-failures` | `3` | 进入冷却的连续失败次数 |
+| `proxy.cooldown` | `-proxy-cooldown` | `30s` | 到期后可再次参与轮询 |
+| `outbound.request_timeout` | `-request-timeout` | `15s` | 出站请求的总超时 |
+
+阈值和时长均须大于零。程序不读取 `PROXY_URLS`。也可以使用[代理管理接口](api.md#代理管理)动态增删，变更只影响当前进程。无可用代理时，共享出站客户端返回错误，不会自动直连。
+
+## 日志与追踪
+
+| YAML 字段 | 参数或环境变量 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `log.level` | `-log-level` | `info` | `debug`、`info`、`warn`、`error` |
+| `log.format` | `-log-format` | `json` | 终端支持 `json` 或 `text`，文件始终为 [JSON Lines](operations.md#日志) |
+| `log.dir` | `-log-dir` | `logs` | 相对工作目录解析，空值关闭文件输出 |
+| `trace.enabled` | `-trace-enabled` | `true` | 生成追踪 ID 并传播上下文 |
+| `trace.service_name` | — | `adv-api` | 追踪开启时不能为空 |
+| `trace.endpoint` | `-trace-endpoint` / `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | 空 | OTLP/HTTP 完整地址，留空时不上报 |
+| `trace.sample_ratio` | `-trace-sample-ratio` | `1` | 新链路采样比例，范围为 0 到 1 |
+
+上报地址需要使用 HTTP 或 HTTPS，不能包含凭据、查询参数和片段。日志字段、脱敏行为及上报示例见[运行与排障](operations.md)。

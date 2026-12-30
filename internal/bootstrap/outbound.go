@@ -1,5 +1,4 @@
-// Package outbound provides the shared HTTP client for business services.
-package outbound
+package bootstrap
 
 import (
 	"context"
@@ -7,33 +6,31 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
+	"adv/internal/config"
 	"adv/pkg/proxypool"
 )
 
 type proxyKey struct{}
 
-type transport struct {
+type proxyTransport struct {
 	pool   *proxypool.Pool
 	base   *http.Transport
 	tracer trace.Tracer
 }
 
-// New returns a reusable client and its idle-connection cleanup function.
-// Transport partitions pooled connections by proxy automatically. No direct
-// fallback or application-level retries are performed.
-func New(pool *proxypool.Pool, timeout time.Duration, tracer trace.Tracer) (*http.Client, func()) {
+// setupHTTPClient 按代理复用连接，没有可用代理时禁止直连。
+func (s *Services) setupHTTPClient(cfg config.OutboundConfig) {
 	base := http.DefaultTransport.(*http.Transport).Clone()
 	base.MaxIdleConns = 100
 	base.MaxIdleConnsPerHost = 10
 	base.MaxConnsPerHost = 50
-	base.ResponseHeaderTimeout = timeout
+	base.ResponseHeaderTimeout = cfg.RequestTimeout
 	base.Proxy = func(req *http.Request) (*url.URL, error) {
 		proxy, ok := req.Context().Value(proxyKey{}).(*url.URL)
 		if !ok {
@@ -41,10 +38,17 @@ func New(pool *proxypool.Pool, timeout time.Duration, tracer trace.Tracer) (*htt
 		}
 		return proxy, nil
 	}
-	return &http.Client{Transport: &transport{pool: pool, base: base, tracer: tracer}, Timeout: timeout}, base.CloseIdleConnections
+	s.httpClient = &http.Client{
+		Transport: &proxyTransport{pool: s.proxyPool, base: base, tracer: s.tracer},
+		Timeout:   cfg.RequestTimeout,
+	}
+	s.onClose("关闭 HTTP 客户端异常", func() error {
+		base.CloseIdleConnections()
+		return nil
+	})
 }
 
-func (t *transport) RoundTrip(req *http.Request) (resp *http.Response, err error) {
+func (t *proxyTransport) RoundTrip(req *http.Request) (resp *http.Response, err error) {
 	ctx := req.Context()
 	if t.tracer != nil {
 		var span trace.Span

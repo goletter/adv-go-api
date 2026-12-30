@@ -11,19 +11,26 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"adv/internal/logging"
-	"adv/internal/recovery"
 	"adv/internal/response"
 )
 
 // HTTP 为每次请求分配 ID，关联访问日志和追踪信息。
 func HTTP(logger *slog.Logger, tracer trace.Tracer, next http.Handler) http.Handler {
+	return HTTPWithProxyHops(logger, tracer, next, 0)
+}
+
+// HTTPWithProxyHops 仅在入口经过固定数量的可信反向代理时使用转发头。
+func HTTPWithProxyHops(logger *slog.Logger, tracer trace.Tracer, next http.Handler, trustedProxyHops int) http.Handler {
 	var sequence atomic.Uint64
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		access := accessLog{start: time.Now(), rawQuery: r.URL.RawQuery}
+		clientIP, peerIP, scheme := requestSource(r, trustedProxyHops)
+		access.peerIP, access.scheme = peerIP, scheme
 		rw := &recorder{ResponseWriter: w}
 		id := strconv.FormatUint(sequence.Add(1), 10)
 		w.Header().Set("X-Request-ID", id)
-		requestLog := logger.With("request_id", id)
+		requestLog := logger.With("request_id", id, "client_ip", clientIP,
+			"user_agent_original", logHeader(r.UserAgent()))
 		ctx := logging.WithLogger(r.Context(), requestLog)
 		var span trace.Span
 
@@ -57,7 +64,7 @@ func (w *recorder) handlePanic(r *http.Request, logger *slog.Logger, cause any) 
 	// ErrAbortHandler 是 net/http 主动中断请求的信号。
 	if cause != http.ErrAbortHandler {
 		logger.ErrorContext(r.Context(), "request panic",
-			"method", r.Method, "route", r.Pattern, recovery.Details(cause))
+			"method", r.Method, "route", routePattern(r), logging.PanicDetails(cause))
 	}
 	if cause == http.ErrAbortHandler || w.status != 0 {
 		w.aborted = true

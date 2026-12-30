@@ -10,8 +10,7 @@ import (
 	"time"
 
 	"adv/internal/config"
-	"adv/internal/global"
-	"adv/internal/recovery"
+	"adv/internal/logging"
 )
 
 // RunHTTP 启动 HTTP 服务，收到退出信号后等待正在处理的请求完成。
@@ -36,12 +35,12 @@ func newHTTPServer(cfg config.ServerConfig, routes http.Handler) *http.Server {
 		WriteTimeout:      cfg.WriteTimeout,
 		IdleTimeout:       cfg.IdleTimeout,
 		MaxHeaderBytes:    cfg.MaxHeaderBytes,
-		ErrorLog:          slog.NewLogLogger(global.Logger.Handler(), slog.LevelError),
+		ErrorLog:          slog.NewLogLogger(slog.Default().Handler(), slog.LevelError),
 	}
 }
 
 func serveHTTP(ctx context.Context, server *http.Server, listener net.Listener, shutdownTimeout time.Duration) error {
-	logger := global.Logger
+	logger := slog.Default()
 	// 优雅关闭期间保留请求上下文，等请求结束或关闭超时后再取消。
 	requests, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -49,7 +48,7 @@ func serveHTTP(ctx context.Context, server *http.Server, listener net.Listener, 
 	done := make(chan error, 1)
 	go func() {
 		// recover 只作用于当前 goroutine，异常时也要通知主流程退出。
-		done <- recovery.Run(logger, "HTTP 服务监听异常", func() error {
+		done <- logging.RunWithRecovery(logger, "HTTP 服务监听异常", func() error {
 			return server.Serve(listener)
 		})
 	}()

@@ -1,0 +1,11 @@
+# 只发送 API 编译所需的文件，避免上传本地配置、凭据和日志。
+*
+!internal/
+!pkg/
+**/*.*
+!go.mod
+!go.sum
+!main.go
+!internal/**/*.go
+!pkg/**/*.go
+**/*_test.go

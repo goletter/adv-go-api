@@ -19,7 +19,7 @@ type Handlers struct {
 	AccountInsights *handler.AccountInsight
 }
 
-func New(logger *slog.Logger, tracer trace.Tracer, adminToken string, handlers Handlers) http.Handler {
+func New(logger *slog.Logger, tracer trace.Tracer, adminToken string, handlers Handlers, trustedProxyHops int) http.Handler {
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", handler.Health)
 
@@ -30,7 +30,7 @@ func New(logger *slog.Logger, tracer trace.Tracer, adminToken string, handlers H
 	root.Handle("/api/", middleware.RequireAdmin(adminToken, api))
 
 	root.HandleFunc("/", handler.NotFound)
-	return middleware.HTTP(logger, tracer, root)
+	return middleware.HTTPWithProxyHops(logger, tracer, root, trustedProxyHops)
 }
 
 // 为同一路径注册各方法和 JSON 格式的 405 响应，GET 同时支持 HEAD。

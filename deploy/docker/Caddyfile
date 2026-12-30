@@ -1,0 +1,15 @@
+{
+	admin 127.0.0.1:2019
+	auto_https off
+	grace_period 45s
+}
+
+:8080 {
+	reverse_proxy {$API_SLOT:api}:8080
+}
+
+# 仅供部署脚本在网关容器内确认实际生效的后端。
+:9090 {
+	bind 127.0.0.1
+	respond "{$API_SLOT:api}"
+}

@@ -1,0 +1,121 @@
+# 开发指南
+
+[文档首页](README.md) · [接口约定](api.md) · [配置参考](configuration.md)
+
+## 代码导航
+
+| 需要修改的内容 | 从这里开始 |
+| --- | --- |
+| 启动顺序、进程信号、退出状态 | [main.go](../main.go) |
+| HTTP 监听、超时和优雅关闭 | [配置和默认值](../internal/config/server.go) · [启动和关闭](../internal/bootstrap/server.go) |
+| 增加共享服务 | [Services 和初始化顺序](../internal/bootstrap/bootstrap.go) · [数据库初始化和清理示例](../internal/bootstrap/database.go) |
+| 注册接口、组装业务依赖 | [v1 路由](../internal/router/v1.go) · [依赖组装](../internal/bootstrap/router.go) |
+| 账户报表参数与返回值 | [参数校验](../internal/request/account_insight.go) · [请求处理](../internal/handler/account_insight.go) · [响应格式](../internal/response/json.go) |
+| 报表分页与数据库查询 | [分页规则](../internal/service/account_insight.go) · [数据模型](../internal/model/account_insight.go) · [GORM 查询](../internal/repository/account_insight.go) |
+| 鉴权、日志、追踪和异常处理 | [管理令牌](../internal/middleware/admin.go) · [请求流程](../internal/middleware/http.go) · [访问日志](../internal/middleware/access.go) · [异常日志](../internal/logging/recovery.go) · [追踪初始化](../internal/bootstrap/tracing.go) · [请求追踪](../internal/middleware/trace.go) |
+
+## 启动顺序
+
+`main.go` 中的 `run` 依次执行 `config.Load`、`services.Setup`、`services.SetupRouter` 和 `bootstrap.RunHTTP`。需要关闭的组件在初始化成功时登记清理动作。启动失败或服务退出时，`services.Close` 按逆序释放资源。
+
+初始化顺序为日志、MySQL、代理池、追踪器、出站客户端。日志通过 `slog.SetDefault` 对整个进程生效，同时只允许一组服务运行。即使 `Setup` 返回错误，调用方也要执行 `Close`，以释放先前已创建的资源并恢复原来的日志。
+
+## 使用共享服务
+
+`bootstrap.Services` 统一管理数据库连接、代理池、出站 HTTP 客户端和追踪器。在 [SetupRouter](../internal/bootstrap/router.go) 中通过构造函数传入各模块需要的依赖，例如 `repository.NewAccountInsight(s.db)` 和 `service.NewProxyService(s.proxyPool)`。新增出站请求时，可将 `s.httpClient` 传给相应的业务服务，复用同一个代理池。
+
+## 目录和依赖方向
+
+```text
+main.go                     API 入口
+docs/                       接口、配置、开发与运维文档
+deploy/docker/              镜像构建、Compose 部署和环境变量示例
+internal/
+  config/                   读取配置文件、环境变量、命令行参数并校验
+  bootstrap/
+    bootstrap.go            共享服务及其初始化和清理顺序
+    logger.go               日志初始化和清理
+    database.go             初始化 MySQL 连接池和 GORM，关闭连接池
+    proxy.go                初始化代理池
+    outbound.go             出站 HTTP 客户端和代理请求处理
+    tracing.go              OpenTelemetry 采样、导出和关闭
+    router.go               组装接口依赖
+    server.go               启动 HTTP 监听和优雅关闭
+
+  router/                   公开路由和版本化管理接口
+  middleware/               鉴权、请求 ID、日志、追踪和异常恢复
+  request/                  解析和校验查询参数、路径参数及请求体
+  handler/                  调用业务服务并选择 HTTP 状态码
+  response/                 统一 JSON 响应
+
+  service/                  业务规则、分页及所需的数据访问接口
+  model/                    数据记录与查询条件
+  repository/               GORM 查询
+
+  logging/                  日志格式、按天写入和请求上下文
+    recovery.go             捕获 panic 和记录调用栈
+pkg/proxypool/              通用并发安全代理池
+examples/                   Facebook、TikTok 独立示例
+```
+
+### 账户报表列表与详情
+
+1. `middleware.HTTP` 创建请求 ID 并开始追踪。`/api/` 下的请求先经过 `RequireAdmin` 鉴权，再匹配 `router/v1.go` 的路由。
+2. `handler.AccountInsight.List` 调用 `request.ParseAccountInsightQuery`，根据参数选择页码或游标模式。
+3. `service.AccountInsightService` 决定是否统计总数，计算查询范围。它通过 `AccountInsightRepository` 接口调用数据层。
+4. `repository.AccountInsight` 使用请求上下文执行 GORM 查询，返回 `model.AccountInsight` 记录。
+5. 处理器通过 `response.OK` 或 `response.Error` 写出响应，中间件记录脱敏后的输入和输出。
+
+详情请求由 `handler.AccountInsight.Detail` 读取路径中的 `id`，通过 `AccountInsightService.Detail` 调用 `FindByID`，只查一条记录。未命中时业务层返回 `ErrAccountInsightNotFound`，处理器将其映射为 HTTP 404。
+
+### 新增业务接口
+
+1. 在 `internal/service` 实现业务规则。涉及数据库时，在 `internal/model` 定义记录和查询条件，在 `internal/repository` 实现查询。只使用内存的功能可参考代理模块。
+2. 在 `internal/request` 校验入参，在 `internal/handler` 调用业务服务并返回统一响应。
+3. 在 `router.Handlers` 添加处理器字段，在 `internal/bootstrap/router.go` 组装依赖。为已有模块增加方法时通常可以复用现有处理器。
+4. 在 `internal/router/v1.go` 注册管理接口。公开接口单独注册到 `router.New` 的 `root`。目前只启用 v1，`v2.go` 保留示例，启用时需在 `router.New` 显式调用 `registerV2`。
+5. 补充正常请求、缺少令牌、参数错误和业务边界测试。可参考 [HTTP 中间件测试](../internal/middleware/http_test.go) 构造请求和检查响应。
+
+同步修改 [OpenAPI](openapi.yaml) 和[接口说明](api.md)。涉及分页时分别检查对象和数组两种返回结构，避免旧客户端解析失败。
+
+## 数据库查询示例
+
+从 [SetupRouter](../internal/bootstrap/router.go) 传入连接，查询时使用请求上下文。下面的函数可在开发时列出当前数据库的普通表。服务启动时只检查连接，不运行这条查询。
+
+```go
+func listTables(ctx context.Context, db *gorm.DB) ([]string, error) {
+    if db == nil {
+        return nil, errors.New("MySQL 未启用")
+    }
+    var tables []string
+    err := db.WithContext(ctx).
+        Table("information_schema.TABLES").
+        Where("TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = ?", "BASE TABLE").
+        Order("TABLE_NAME").
+        Pluck("TABLE_NAME", &tables).Error
+    return tables, err
+}
+```
+
+## 验证
+
+在项目根目录执行以下命令。显式指定 `main.go` 可以单独编译 API 入口，避免根目录里的临时程序参与构建。
+
+```sh
+go build -o /tmp/adv-api main.go
+go test -race ./internal/... ./pkg/...
+go vet main.go
+go vet ./internal/... ./pkg/...
+```
+
+现有测试覆盖 HTTP 中间件和代理池，无需 MySQL。业务接口联调步骤见[本地联调](README.md#本地联调)。连接[测试库](configuration.md#mysql)后，可从列表中取一条记录的 `id` 调用[详情接口](api.md#账户报表详情)，核对详情的 `data` 与该列表项是否一致。
+
+## 独立示例
+
+[Facebook](../examples/facebook/) 和 [TikTok](../examples/tiktok/) 目录中的每个 Go 文件都有自己的 `main` 函数。按文件编译，避免同一包内出现多个入口。下列命令只检查编译，不会执行示例中的网络请求。
+
+```sh
+for example in examples/facebook/*.go examples/tiktok/*.go; do
+  go build -o /dev/null "$example" || break
+done
+```
