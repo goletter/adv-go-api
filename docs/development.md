@@ -10,8 +10,9 @@
 | HTTP 监听、超时和优雅关闭 | [配置和默认值](../internal/config/server.go) · [启动和关闭](../internal/bootstrap/server.go) |
 | 增加共享服务 | [Services 和初始化顺序](../internal/bootstrap/bootstrap.go) · [数据库初始化和清理示例](../internal/bootstrap/database.go) |
 | 注册接口、组装业务依赖 | [v1 路由](../internal/router/v1.go) · [依赖组装](../internal/bootstrap/router.go) |
+| 账户需求增删改查 | [请求校验](../internal/request/account_demand.go) · [请求处理](../internal/handler/account_demand.go) · [业务规则](../internal/service/account_demand.go) · [数据库操作](../internal/repository/account_demand.go) |
 | 账户报表参数与返回值 | [参数校验](../internal/request/account_insight.go) · [请求处理](../internal/handler/account_insight.go) · [响应格式](../internal/response/json.go) |
-| 报表分页与数据库查询 | [分页规则](../internal/service/account_insight.go) · [数据模型](../internal/model/account_insight.go) · [GORM 查询](../internal/repository/account_insight.go) |
+| 通用分页与报表查询 | [分页参数](../pkg/pagination/query.go) · [分页查询](../pkg/pagination/pagination.go) · [报表服务](../internal/service/account_insight.go) · [GORM 查询](../internal/repository/account_insight.go) |
 | 鉴权、日志、追踪和异常处理 | [管理令牌](../internal/middleware/admin.go) · [请求流程](../internal/middleware/http.go) · [访问日志](../internal/middleware/access.go) · [异常日志](../internal/logging/recovery.go) · [追踪初始化](../internal/bootstrap/tracing.go) · [请求追踪](../internal/middleware/trace.go) |
 
 ## 启动顺序
@@ -48,21 +49,30 @@ internal/
   handler/                  调用业务服务并选择 HTTP 状态码
   response/                 统一 JSON 响应
 
-  service/                  业务规则、分页及所需的数据访问接口
+  service/                  业务规则及所需的数据访问接口
   model/                    数据记录与查询条件
   repository/               GORM 查询
 
   logging/                  日志格式、按天写入和请求上下文
     recovery.go             捕获 panic 和记录调用栈
+pkg/pagination/             页码参数、分页查询和返回结构
 pkg/proxypool/              通用并发安全代理池
 examples/                   Facebook、TikTok 独立示例
 ```
+
+### 复用分页
+
+账户需求和账户报表共用 [pkg/pagination](../pkg/pagination/pagination.go)。新列表接口可以参照[账户需求服务](../internal/service/account_demand.go)接入。
+
+1. 请求层用 `pagination.Parse(values)` 读取 `page` 和 `page_size`，将结果赋给 `q.Params`。其余参数由业务代码校验并写入 `q.Filter`。默认第 1 页，每页 20 条，最多 100 条。
+2. 数据层实现 `pagination.Source[T, F]`。其中 `T` 是记录类型，`F` 是筛选条件类型。`Count(ctx, filter)` 和 `List(ctx, filter, offset, limit)` 应使用相同的筛选条件，列表还需要稳定的排序。
+3. 服务层接收 `pagination.Query[F]`，调用 `pagination.Fetch(ctx, s.repo, q)` 返回 `pagination.Page[T]`。分页包处理偏移量、总页数和空页。无匹配记录或超出末页时只执行统计查询，`list` 返回空数组。
 
 ### 账户报表列表与详情
 
 1. `middleware.HTTP` 创建请求 ID 并开始追踪。`/api/` 下的请求先经过 `RequireAdmin` 鉴权，再匹配 `router/v1.go` 的路由。
 2. `handler.AccountInsight.List` 调用 `request.ParseAccountInsightQuery`，根据参数选择页码或游标模式。
-3. `service.AccountInsightService` 决定是否统计总数，计算查询范围。它通过 `AccountInsightRepository` 接口调用数据层。
+3. 报表通过 `pagination.ParseWithLimit` 兼容旧参数。页码模式调用 `pagination.Fetch`。使用 `before_id` 或单独使用 `limit` 时，服务直接按游标查列表，跳过统计并返回数组。
 4. `repository.AccountInsight` 使用请求上下文执行 GORM 查询，返回 `model.AccountInsight` 记录。
 5. 处理器通过 `response.OK` 或 `response.Error` 写出响应，中间件记录脱敏后的输入和输出。
 
@@ -74,7 +84,7 @@ examples/                   Facebook、TikTok 独立示例
 2. 在 `internal/request` 校验入参，在 `internal/handler` 调用业务服务并返回统一响应。
 3. 在 `router.Handlers` 添加处理器字段，在 `internal/bootstrap/router.go` 组装依赖。为已有模块增加方法时通常可以复用现有处理器。
 4. 在 `internal/router/v1.go` 注册管理接口。公开接口单独注册到 `router.New` 的 `root`。目前只启用 v1，`v2.go` 保留示例，启用时需在 `router.New` 显式调用 `registerV2`。
-5. 补充正常请求、缺少令牌、参数错误和业务边界测试。可参考 [HTTP 中间件测试](../internal/middleware/http_test.go) 构造请求和检查响应。
+5. 用 `net/http/httptest` 构造请求，检查正常请求、缺少令牌、参数错误和业务边界的响应。
 
 同步修改 [OpenAPI](openapi.yaml) 和[接口说明](api.md)。涉及分页时分别检查对象和数组两种返回结构，避免旧客户端解析失败。
 
@@ -108,7 +118,9 @@ go vet main.go
 go vet ./internal/... ./pkg/...
 ```
 
-现有测试覆盖 HTTP 中间件和代理池，无需 MySQL。业务接口联调步骤见[本地联调](README.md#本地联调)。连接[测试库](configuration.md#mysql)后，可从列表中取一条记录的 `id` 调用[详情接口](api.md#账户报表详情)，核对详情的 `data` 与该列表项是否一致。
+上述构建和测试无需 MySQL。接口验证步骤见[本地联调](README.md#本地联调)。连接[独立测试库](configuration.md#mysql)后，可从报表列表中取一条记录的 `id` 调用[详情接口](api.md#账户报表详情)，核对详情的 `data` 与该列表项是否一致。
+
+联调[账户需求](api.md#账户需求)时，使用唯一测试单号创建记录，保存响应中的 `data.id`。重复创建应返回 409。按单号和 `status=0` 查询后，用 PATCH 写入零值和空备注，再读取详情核对未传字段。最后只删除本次创建的测试记录，再次查询或删除应返回 404。
 
 ## 独立示例
 

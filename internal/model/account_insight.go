@@ -13,10 +13,8 @@ type AccountInsight struct {
 	EndAt   *time.Time `json:"end_at"`
 }
 
-// AccountInsightFilter 是业务层计算好的查询条件，Offset 和 BeforeID 分别用于两种分页模式。
+// AccountInsightFilter 仅在按 ID 翻页时指定 BeforeID。
 type AccountInsightFilter struct {
 	Code     string
 	BeforeID uint64
-	Offset   int
-	Limit    int
 }

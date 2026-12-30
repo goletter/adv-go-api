@@ -56,7 +56,7 @@ docker compose stop api
 | 上报追踪数据 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` 填写容器可达的 OTLP/HTTP 完整地址，包含 `/v1/traces` |
 | 指定 Go 模块代理 | 设置 `GOPROXY` 后执行 `./deploy.sh`。构建参数中不要填写凭据 |
 
-Compose 不包含 MySQL。启用 MySQL 时需要已有数据库和 `account_insights` 表，程序不会自动迁移。容器内的 `127.0.0.1` 指向容器自身。连接同一 Docker 网络中的数据库时填写其服务名和容器端口。对外提供管理接口时，建议保留本机绑定并通过 HTTPS 反向代理访问。
+Compose 不包含 MySQL。账户需求和报表接口分别依赖已有的 `account_demands` 和 `account_insights` 表，程序不会自动迁移。[MySQL 配置](../../docs/configuration.md#mysql)列出了所需权限。容器内的 `127.0.0.1` 指向容器自身。连接同一 Docker 网络中的数据库时填写其服务名和容器端口。对外提供管理接口时，建议保留本机绑定并通过 HTTPS 反向代理访问。
 
 ### 可选的 YAML 配置
 

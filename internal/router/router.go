@@ -17,6 +17,7 @@ import (
 type Handlers struct {
 	Proxies         *handler.Proxy
 	AccountInsights *handler.AccountInsight
+	AccountDemands  *handler.AccountDemand
 }
 
 func New(logger *slog.Logger, tracer trace.Tracer, adminToken string, handlers Handlers, trustedProxyHops int) http.Handler {

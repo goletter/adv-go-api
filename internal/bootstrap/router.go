@@ -14,10 +14,13 @@ import (
 // SetupRouter 在启动时组装业务依赖，路由包只负责注册路径与中间件。
 func (s *Services) SetupRouter(auth config.AuthConfig, trustedProxyHops int) http.Handler {
 	var insights service.AccountInsightRepository
+	var demands service.AccountDemandRepository
 	if s.db != nil {
 		insights = repository.NewAccountInsight(s.db)
+		demands = repository.NewAccountDemand(s.db)
 	}
 	handlers := router.Handlers{
+		AccountDemands:  handler.NewAccountDemand(service.NewAccountDemandService(demands)),
 		AccountInsights: handler.NewAccountInsight(service.NewAccountInsightService(insights)),
 		Proxies:         handler.NewProxy(service.NewProxyService(s.proxyPool)),
 	}

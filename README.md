@@ -1,6 +1,6 @@
 # adv-api
 
-Go HTTP 服务，提供 MySQL 账户报表查询和内存代理池管理。报表支持页码和游标两种查询方式，代理支持动态增删、轮询和失败冷却。
+Go HTTP 服务，提供 MySQL 账户需求管理、账户报表查询和内存代理池管理。报表支持页码和游标两种查询方式，代理支持动态增删、轮询和失败冷却。
 
 [文档首页](docs/README.md) · [接口说明](docs/api.md) · [OpenAPI](docs/openapi.yaml) · [配置参考](docs/configuration.md) · [Docker 部署](deploy/docker/README.md)
 
@@ -35,6 +35,8 @@ curl -i http://127.0.0.1:8080/healthz
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/healthz` | [健康检查](docs/api.md#健康检查) |
+| GET、POST | `/api/v1/account-demands` | [账户需求列表和新增](docs/api.md#账户需求)，需要启用 MySQL |
+| GET、PUT、PATCH、DELETE | `/api/v1/account-demands/{id}` | [查看、修改、删除账户需求](docs/api.md#查看修改和删除) |
 | GET | `/api/v1/account-insights` | [账户报表和分页](docs/api.md#账户报表)，需要启用 MySQL |
 | GET | `/api/v1/account-insights/{id}` | [账户报表详情](docs/api.md#账户报表详情)，按报表记录 ID 查询 |
 | GET | `/api/v1/proxies` | [列出代理](docs/api.md#列出代理) |

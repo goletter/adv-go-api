@@ -5,6 +5,11 @@
 | 方法 | 路径 | 用途 | 鉴权 |
 | --- | --- | --- | --- |
 | GET | `/healthz` | [健康检查](#健康检查) | 公开 |
+| GET | `/api/v1/account-demands` | [账户需求列表](#账户需求) | Bearer |
+| POST | `/api/v1/account-demands` | [新增账户需求](#新增账户需求) | Bearer |
+| GET | `/api/v1/account-demands/{id}` | [账户需求详情](#查看修改和删除) | Bearer |
+| PUT、PATCH | `/api/v1/account-demands/{id}` | [修改账户需求](#查看修改和删除) | Bearer |
+| DELETE | `/api/v1/account-demands/{id}` | [删除账户需求](#查看修改和删除) | Bearer |
 | GET | `/api/v1/account-insights` | [账户报表](#账户报表) | Bearer |
 | GET | `/api/v1/account-insights/{id}` | [账户报表详情](#账户报表详情) | Bearer |
 | GET | `/api/v1/proxies` | [列出代理](#列出代理) | Bearer |
@@ -26,7 +31,7 @@ AUTH="Authorization: Bearer ${ADV_ADMIN_TOKEN:?请先设置管理令牌}"
 | JSON 字段 | 类型 | 含义 |
 | --- | --- | --- |
 | `code` | 整数 | 与 HTTP 状态码相同 |
-| `data` | 对象、数组或 null | 由接口及分页模式决定，错误和增删成功时为 null |
+| `data` | 对象、数组或 null | 由接口及分页模式决定。错误、删除成功和添加代理成功时为 null |
 | `message` | 字符串 | 成功时为空，失败时说明原因 |
 | `trace_id` | 字符串 | 开启追踪时与响应头 `X-Trace-ID` 相同，关闭时为空字符串 |
 
@@ -43,6 +48,77 @@ curl -i http://127.0.0.1:8080/healthz
 ```
 
 此接口只检查 HTTP 服务，不查询 MySQL，也不检测代理可用性。
+
+## 账户需求
+
+接口读写 MySQL 的 `account_demands` 表。服务只管理需求记录，不直接调用广告平台执行充值、减款或绑定。联调请使用独立测试库，避免其他程序消费测试需求。
+
+`GET /api/v1/account-demands` 按记录 ID 倒序返回。默认 `page=1&page_size=20`，每页 1 到 100 条。可组合传入 `order_no`、`code`、`batch_id`、`user_id`、`biz_id`、`transaction_id`、`type` 和 `status` 精确筛选。字符串为空时忽略该条件，`status=0` 只查待处理记录。重复或未知参数返回 400。
+
+```sh
+curl -sS "$API/account-demands?code=001&status=0&page=1&page_size=20" -H "$AUTH"
+```
+
+成功时 `data` 包含 `list`、`page`、`page_size`、`total`、`total_pages`。每个列表项与详情结构一致。查不到记录或页码超出范围时 `list` 为 `[]`。
+
+### 新增账户需求
+
+`POST /api/v1/account-demands` 接受单个 JSON 对象，必填 `order_no`、`code` 和 `type`。新增和修改的请求体上限为 16 KiB，未知字段、重复字段和只读字段会返回 400。
+
+| 字段 | 约束和含义 |
+| --- | --- |
+| `order_no` | 唯一需求单号，非空字符串。重复时返回 409 |
+| `code` | 账户 ID，非空字符串，保留前导零 |
+| `type` | 整数，2 充值、3 减款、4 清零、6 绑定、7 解绑 |
+| `batch_id` | 批次编号，默认 `"0"` |
+| `money` | 有符号 64 位整数，使用表中金额单位，默认 0，不做单位换算 |
+| `step`、`retry_count` | 处理步骤和重试次数，0 到 127 的整数，默认 0 |
+| `status` | 整数，0 待处理、1 处理中、2 成功、3 失败，默认 0 |
+| `user_id`、`biz_id`、`transaction_id` | FB 个号 ID、发送方单号、第三方单号，默认空字符串，可传 null |
+| `remark` | 备注，最多 500 个字符，默认空字符串，可传 null |
+| `id`、`created_at`、`updated_at` | 只读。时间格式为 RFC 3339，历史记录的时间可为 null |
+
+字符串编号最多 100 个字符，写入时去掉首尾空白。请勿在备注中填写密码或令牌，访问日志会包含请求和响应内容。
+
+```sh
+curl -sS "$API/account-demands" -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"order_no":"DEMO-001","code":"001","type":2,"money":1200}'
+```
+
+新增、详情和修改成功均返回 HTTP 200，`data` 为单条记录。
+
+```json
+{
+  "code": 200,
+  "data": {
+    "id": 42, "batch_id": "0", "order_no": "DEMO-001", "code": "001",
+    "type": 2, "step": 0, "money": 1200, "user_id": "", "biz_id": "",
+    "transaction_id": "", "retry_count": 0, "remark": "", "status": 0,
+    "created_at": "2026-12-30T10:00:00+08:00", "updated_at": "2026-12-30T10:00:00+08:00"
+  },
+  "message": "",
+  "trace_id": "11112222333344445555666677778888"
+}
+```
+
+### 查看、修改和删除
+
+路径中的 `id` 为新增或列表返回的正整数记录 ID。请将下方示例的 `42` 替换成测试记录的实际 ID。
+
+```sh
+id=42
+curl -sS "$API/account-demands/$id" -H "$AUTH"
+curl -sS -X PATCH "$API/account-demands/$id" -H "$AUTH" \
+  -H 'Content-Type: application/json' -d '{"remark":"核对完成","retry_count":0}'
+```
+
+`PUT` 和 `PATCH` 都只修改传入的字段，至少提供一项。可以显式写入 0、空字符串或字段允许的 null。未传入的字段保持原值。重复写入相同值也返回成功。
+
+**DELETE 会永久删除该行。** 删除成功返回 HTTP 200 和 `data: null`。记录不存在时，详情、修改和删除均返回 404。
+
+```sh
+curl -sS -X DELETE "$API/account-demands/$id" -H "$AUTH"
+```
 
 ## 账户报表
 
@@ -194,9 +270,10 @@ curl -sS -X DELETE "$API/proxies/1" -H "$AUTH"
 | --- | --- |
 | 400 | 查询参数冲突、重复或超出范围，代理地址、请求体或 ID 无效 |
 | 401 | 缺少 Bearer 令牌或值不匹配 |
-| 404 | 接口路径、报表记录或要删除的代理不存在 |
+| 404 | 接口路径、账户需求、报表记录或要删除的代理不存在 |
 | 405 | 已注册的管理路径不支持当前方法，响应头 `Allow` 列出可用方法 |
-| 500 | 数据库查询失败或服务内部异常 |
-| 503 | 未配置管理令牌，或查询报表时未启用 MySQL。可根据 `message` 区分 |
+| 409 | 新增或修改的需求单号已存在 |
+| 500 | 数据库读写失败或服务内部异常 |
+| 503 | 未配置管理令牌，或访问账户需求、报表接口时未启用 MySQL。可根据 `message` 区分 |
 
 更多定位方法见[运行与排障](operations.md#快速定位)。

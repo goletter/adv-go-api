@@ -3,7 +3,7 @@
 | 需要做什么 | 从这里开始 |
 | --- | --- |
 | 本地启动，确认接口可用 | [本地联调](#本地联调) |
-| 对接报表和代理管理 | [HTTP 接口](api.md) · [OpenAPI 3.0](openapi.yaml) |
+| 对接账户需求、报表和代理管理 | [HTTP 接口](api.md) · [OpenAPI 3.0](openapi.yaml) |
 | 切换环境、连接数据库或设置初始代理 | [配置参考](configuration.md) |
 | 构建镜像、平滑重启、挂载私有配置 | [Docker 部署](../deploy/docker/README.md) |
 | 排查启动失败、接口报错和追踪问题 | [运行与排障](operations.md) |
@@ -36,6 +36,6 @@ read -r ADV_ADMIN_TOKEN
 curl -i -H "Authorization: Bearer $ADV_ADMIN_TOKEN" "$BASE/api/v1/proxies"
 ```
 
-两次请求应返回 HTTP 200。健康检查的 `data.status` 为 `ok`，新进程的代理列表为 `[]`。可以继续按[代理管理](api.md#代理管理)添加和删除测试地址。此时请求报表得到 503 和 `MySQL 未启用`，查看真实报表前请按 [MySQL 配置](configuration.md#mysql)连接测试库。
+两次请求应返回 HTTP 200。健康检查的 `data.status` 为 `ok`，新进程的代理列表为 `[]`。可以继续按[代理管理](api.md#代理管理)添加和删除测试地址。此时请求账户需求和报表接口得到 503 和 `MySQL 未启用`，请按 [MySQL 配置](configuration.md#mysql)连接测试库后再联调这些接口。
 
 在终端一按 `Ctrl+C` 停止服务。在两个终端分别执行 `unset ADV_ADMIN_TOKEN AUTH` 清除临时令牌和请求头变量。

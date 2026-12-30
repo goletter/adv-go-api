@@ -114,6 +114,8 @@ ORDER BY id DESC
 LIMIT 1;
 ```
 
+[账户需求](api.md#账户需求)使用已有的 InnoDB 表 `account_demands`，字段见[数据模型](../internal/model/account_demand.go)。需要 `id` 自增主键、`order_no` 唯一索引以及[接口说明](api.md#新增账户需求)中的列默认值。列表和详情需要 SELECT 权限，新增、修改和删除还分别需要 INSERT、UPDATE 和 DELETE 权限。新增和修改会在同一事务中回读保存结果。
+
 ## 代理和出站请求
 
 | YAML 字段 | 命令行参数 | 默认值 | 说明 |
