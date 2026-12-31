@@ -10,16 +10,17 @@ import (
 
 // Config 与配置文件的分组一致，运行期间只读。
 type Config struct {
-	Env      string
-	Server   ServerConfig
-	Auth     AuthConfig
-	MySQL    MySQLConfig
-	Redis    RedisConfig
-	RabbitMQ RabbitMQConfig
-	Proxy    ProxyConfig
-	Outbound OutboundConfig
-	Log      logging.Config
-	Trace    TraceConfig
+	Env       string
+	Server    ServerConfig
+	Auth      AuthConfig
+	MySQL     MySQLConfig
+	Redis     RedisConfig
+	RabbitMQ  RabbitMQConfig
+	Scheduler SchedulerConfig
+	Proxy     ProxyConfig
+	Outbound  OutboundConfig
+	Log       logging.Config
+	Trace     TraceConfig
 }
 
 type AuthConfig struct {
@@ -38,15 +39,16 @@ type OutboundConfig struct {
 
 func defaults() Config {
 	return Config{
-		Env:      "dev",
-		Server:   defaultServer(),
-		MySQL:    defaultMySQL(),
-		Redis:    defaultRedis(),
-		RabbitMQ: defaultRabbitMQ(),
-		Proxy:    ProxyConfig{FailureThreshold: 3, Cooldown: 30 * time.Second},
-		Outbound: OutboundConfig{RequestTimeout: 15 * time.Second},
-		Log:      logging.Config{Level: "info", Format: "json", Dir: "logs"},
-		Trace:    TraceConfig{Enabled: true, ServiceName: "adv-api", SampleRatio: 1},
+		Env:       "dev",
+		Server:    defaultServer(),
+		MySQL:     defaultMySQL(),
+		Redis:     defaultRedis(),
+		RabbitMQ:  defaultRabbitMQ(),
+		Scheduler: defaultScheduler(),
+		Proxy:     ProxyConfig{FailureThreshold: 3, Cooldown: 30 * time.Second},
+		Outbound:  OutboundConfig{RequestTimeout: 15 * time.Second},
+		Log:       logging.Config{Level: "info", Format: "json", Dir: "logs"},
+		Trace:     TraceConfig{Enabled: true, ServiceName: "adv-api", SampleRatio: 1},
 	}
 }
 
@@ -75,6 +77,9 @@ func Load(args []string, getenv func(string) string, output io.Writer) (Config, 
 		return cfg, err
 	}
 	if err := cfg.RabbitMQ.applyEnv(getenv); err != nil {
+		return cfg, err
+	}
+	if err := cfg.Scheduler.applyEnv(getenv); err != nil {
 		return cfg, err
 	}
 	overrideEnv(&cfg.Trace.Endpoint, getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"))

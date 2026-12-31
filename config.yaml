@@ -48,6 +48,14 @@ rabbitmq:
   tls: false
   connect_timeout: 5s
 
+scheduler:
+  enabled: false
+  timezone: Asia/Shanghai
+  jobs:
+    - name: heartbeat
+      type: log
+      cron: "*/10 * * * * *" # 每 10 秒记录一次日志
+
 proxy:
   # 可在环境配置中用完整列表覆盖，或启动后通过管理接口添加。
   # urls:

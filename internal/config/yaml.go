@@ -58,7 +58,8 @@ type fileConfig struct {
 		TLS            bool       `yaml:"tls"`
 		ConnectTimeout string     `yaml:"connect_timeout"`
 	} `yaml:"rabbitmq"`
-	Proxy struct {
+	Scheduler SchedulerConfig `yaml:"scheduler"`
+	Proxy     struct {
 		URLs             []string `yaml:"urls"`
 		FailureThreshold fileInt  `yaml:"failure_threshold"`
 		Cooldown         string   `yaml:"cooldown"`
@@ -109,6 +110,7 @@ func newFileConfig(cfg *Config) fileConfig {
 	values.RabbitMQ.VHost = fileString(cfg.RabbitMQ.VHost)
 	values.RabbitMQ.TLS = cfg.RabbitMQ.TLS
 	values.RabbitMQ.ConnectTimeout = cfg.RabbitMQ.ConnectTimeout.String()
+	values.Scheduler = cfg.Scheduler
 	values.Redis.Enabled = cfg.Redis.Enabled
 	values.Redis.Host = fileString(cfg.Redis.Host)
 	values.Redis.Port = fileInt(cfg.Redis.Port)
@@ -172,6 +174,7 @@ func (values fileConfig) apply(cfg *Config) error {
 	cfg.RabbitMQ.Password = string(values.RabbitMQ.Password)
 	cfg.RabbitMQ.VHost = string(values.RabbitMQ.VHost)
 	cfg.RabbitMQ.TLS = values.RabbitMQ.TLS
+	cfg.Scheduler = values.Scheduler
 	cfg.Redis.Enabled = values.Redis.Enabled
 	cfg.Redis.Host = string(values.Redis.Host)
 	cfg.Redis.Port = int(values.Redis.Port)

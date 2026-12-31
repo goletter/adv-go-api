@@ -13,17 +13,22 @@ import (
 	"adv/internal/logging"
 )
 
-// RunHTTP 启动 HTTP 服务，收到退出信号后等待正在处理的请求完成。
-func RunHTTP(ctx context.Context, cfg config.ServerConfig, routes http.Handler) error {
+// RunHTTP 成功绑定监听端口后才启动定时任务，退出时等待正在处理的请求完成。
+func (s *Services) RunHTTP(ctx context.Context, cfg config.Config, routes http.Handler) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	server := newHTTPServer(cfg, routes)
+	tasks, err := cfg.Scheduler.Tasks(cfg.RabbitMQ.Enabled)
+	if err != nil {
+		return err
+	}
+	server := newHTTPServer(cfg.Server, routes)
 	listener, err := net.Listen("tcp", server.Addr)
 	if err != nil {
 		return fmt.Errorf("启动 HTTP 服务失败: %w", err)
 	}
-	return serveHTTP(ctx, server, listener, cfg.ShutdownTimeout)
+	s.startScheduler(ctx, tasks, cfg.Env, cfg.Server.ShutdownTimeout)
+	return serveHTTP(ctx, server, listener, cfg.Server.ShutdownTimeout)
 }
 
 func newHTTPServer(cfg config.ServerConfig, routes http.Handler) *http.Server {

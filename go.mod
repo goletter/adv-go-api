@@ -8,6 +8,7 @@ require (
 	github.com/goccy/go-yaml v1.19.2
 	github.com/rabbitmq/amqp091-go v1.17.0
 	github.com/redis/go-redis/v9 v9.24.1
+	github.com/robfig/cron/v3 v3.0.1
 	github.com/sv-tools/openapi v0.4.0
 	github.com/swaggo/swag/v2 v2.0.0-rc6
 	github.com/xuri/excelize/v2 v2.11.1

@@ -20,6 +20,8 @@ curl -i http://127.0.0.1:8080/healthz
 
 去掉 `-config=` 会读取当前工作目录的 `config.yaml`。仓库配置启用了 MySQL，请先确认连接目标。只想测试管理接口时，可按[本地联调](docs/README.md#本地联调)使用临时令牌。
 
+[定时任务](docs/configuration.md#定时任务)默认关闭。用 `go run main.go -config= -scheduler-enabled -log-dir=` 试运行，每 10 秒会看到一条 `heartbeat` 日志。也可以按 Cron 表达式定时投递 RabbitMQ 消息。
+
 ## Docker 启动与平滑重启
 
 ```sh

@@ -68,7 +68,7 @@ go run main.go -env test -config config.local.yaml
 | `server.write_timeout` | — | `30s` | 普通请求的响应写入时限。广告报表和账户报表的 Excel 导出使用单独的 6 分钟写入时限，查询和逐行处理限时 5 分钟 |
 | `server.idle_timeout` | — | `60s` | 等待同一连接的下一个请求 |
 | `server.max_header_bytes` | — | `1048576` | 请求头上限，单位为字节 |
-| `server.shutdown_timeout` | `-shutdown-timeout` | `10s` | HTTP 关闭与追踪刷新各使用一次 |
+| `server.shutdown_timeout` | `-shutdown-timeout` | `10s` | HTTP 关闭、等待定时任务退出和追踪刷新各自的超时上限 |
 | `auth.admin_token` | `ADV_ADMIN_TOKEN` | 空 | 不允许空格、制表符或换行，留空时管理接口返回 503 |
 
 超时和请求头上限均须大于零。每个环境建议使用独立令牌，可用 `openssl rand -hex 32` 生成。对外部署时通过 HTTPS 反向代理传递管理令牌。
@@ -101,6 +101,45 @@ go run main.go -env test -config config.local.yaml
 ```sh
 go run main.go -config= -rabbitmq-enabled -log-dir=
 ```
+
+## 定时任务
+
+定时任务随 API 启动，默认关闭。下面的命令跳过仓库配置，使用内置的 `heartbeat` 任务。终端每 10 秒输出一次「定时任务执行完成」，包含任务名和计划执行时间。按 `Ctrl+C` 退出。
+
+```sh
+go run main.go -config= -scheduler-enabled -log-dir=
+```
+
+| YAML | 参数或环境变量 | 内置默认值 |
+| --- | --- | --- |
+| `scheduler.enabled` | `-scheduler-enabled` / `ADV_SCHEDULER_ENABLED` | `false` |
+| `scheduler.timezone` | `ADV_SCHEDULER_TIMEZONE` | `Asia/Shanghai` |
+| `scheduler.jobs` | `ADV_SCHEDULER_JOBS`，用 JSON 数组整体替换列表 | 每 10 秒执行一次日志任务 |
+
+在 `config.yaml` 中修改 `scheduler` 后重启。每个任务的 `name` 必须唯一。`cron` 按「分 时 日 月 周」填写，也可以在最前面加「秒」。请给表达式加引号。
+
+```yaml
+scheduler:
+  enabled: true
+  timezone: Asia/Shanghai
+  jobs:
+    - name: heartbeat
+      type: log
+      cron: "*/10 * * * * *"
+    - name: daily-report
+      type: publish
+      cron: "0 8 * * *"
+      queue: account.report.test
+      payload:
+        code: "001"
+        type: export
+```
+
+只需要日志时保留第一个任务即可。第二个任务要求同时启用 [RabbitMQ](#rabbitmq)。它每天北京时间 08:00 向 `account.report.test` 投递一条 `{"code":"001","type":"export"}` 消息。报表导出逻辑需由[消费者](../pkg/queue/README.md)实现。日志不会输出消息正文。
+
+同一实例内，不同任务可以并发执行。同一任务运行期间会跳过后续触发时间，停机期间的任务也不会补跑。每次执行的上下文超时为 30 秒，失败时记录错误，等待下一次计划时间。
+
+多实例部署时请共用同一个 Redis 数据库和 `ADV_ENV`。每个计划时间只有取得 Redis 执行权的实例尝试运行，去重键保留 1 小时。Redis 报错时跳过本次执行。实例取得执行权后退出或投递失败，本次任务可能丢失。未启用 Redis 时，每个实例独立执行，建议只在一个实例上开启定时任务。
 
 ## Redis
 

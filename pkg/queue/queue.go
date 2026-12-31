@@ -34,6 +34,11 @@ func (c Client) validate(ctx context.Context, name string) error {
 	if c.conn == nil {
 		return ErrDisabled
 	}
+	return ValidateName(name)
+}
+
+// ValidateName checks a queue name without opening a connection.
+func ValidateName(name string) error {
 	if strings.TrimSpace(name) == "" || len(name) > 255 || !utf8.ValidString(name) || strings.HasPrefix(name, "amq.") {
 		return ErrInvalidName
 	}

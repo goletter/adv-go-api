@@ -71,6 +71,7 @@ docker compose stop api
 | 启用管理接口 | 运行 `openssl rand -hex 32` 生成令牌，填入 `ADV_ADMIN_TOKEN`。未设置时管理接口返回 503 |
 | 启用报表查询 | 设置 `ADV_MYSQL_ENABLED=true` 并填写 `ADV_MYSQL_HOST`、`ADV_MYSQL_PORT`、`ADV_MYSQL_USERNAME`、`ADV_MYSQL_PASSWORD`、`ADV_MYSQL_DATABASE` |
 | 上报追踪数据 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` 填写容器可达的 OTLP/HTTP 完整地址，包含 `/v1/traces` |
+| 启用[定时任务](../../docs/configuration.md#定时任务) | 设置 `ADV_SCHEDULER_ENABLED=true`，用 `ADV_SCHEDULER_JOBS` 指定 JSON 任务数组。两个 API 共享 Redis，按任务名和计划时间去重 |
 | 指定 Go 模块代理 | 设置 `GOPROXY` 后执行 `./deploy.sh`。构建参数中不要填写凭据 |
 
 Compose 不包含 MySQL。账户需求、账户报表和广告报表分别依赖已有的 `account_demands`、`account_insights` 和 `account_adv_reports` 表，程序不会自动迁移。[MySQL 配置](../../docs/configuration.md#mysql)列出了所需权限。容器内的 `127.0.0.1` 指向容器自身。连接同一 Docker 网络中的数据库时填写其服务名和容器端口。对外提供管理接口时，建议保留本机绑定并通过 HTTPS 反向代理访问。

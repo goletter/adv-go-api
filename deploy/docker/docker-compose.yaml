@@ -37,6 +37,9 @@ x-api: &api
     ADV_RABBITMQ_VHOST: ${ADV_RABBITMQ_VHOST:-/}
     ADV_RABBITMQ_TLS: ${ADV_RABBITMQ_TLS:-false}
     ADV_RABBITMQ_CONNECT_TIMEOUT: ${ADV_RABBITMQ_CONNECT_TIMEOUT:-5s}
+    ADV_SCHEDULER_ENABLED: ${ADV_SCHEDULER_ENABLED:-}
+    ADV_SCHEDULER_TIMEZONE: ${ADV_SCHEDULER_TIMEZONE:-}
+    ADV_SCHEDULER_JOBS: ${ADV_SCHEDULER_JOBS:-}
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
   depends_on:
     redis:
@@ -47,8 +50,8 @@ x-api: &api
     - no-new-privileges:true
   stop_signal: SIGTERM
   restart: unless-stopped
-  # HTTP 请求和追踪数据各有一次 shutdown_timeout，默认各 10 秒。
-  stop_grace_period: 30s
+  # HTTP 请求、定时任务和追踪数据各有一次 shutdown_timeout，另留时间关闭连接。
+  stop_grace_period: 40s
   logging: *logs
 
 services:

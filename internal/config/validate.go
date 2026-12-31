@@ -33,6 +33,9 @@ func (c Config) Validate() error {
 	if err := c.RabbitMQ.Validate(); err != nil {
 		return err
 	}
+	if _, err := c.Scheduler.Tasks(c.RabbitMQ.Enabled); err != nil {
+		return err
+	}
 	if err := c.Log.Validate(); err != nil {
 		return err
 	}

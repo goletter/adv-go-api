@@ -114,8 +114,8 @@ OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4318/v1/traces go run main.g
 
 [出站客户端](../internal/bootstrap/outbound.go)按请求轮询代理，底层 transport 自动按代理复用连接。收到 407 或明确的 `proxyconnect` 错误时记录失败，普通目标 HTTP 响应重置失败状态。取消、目标 TLS 错误和无法明确归因的网络错误不计为代理失败。要识别更多 CONNECT/SOCKS 代理故障，可扩展 `proxyTransport.RoundTrip` 的错误判断。没有应用层自动重试，标准库对可重放请求保留自身的连接恢复行为。
 
-收到 SIGINT/SIGTERM 后停止接受新连接，等待进行中的请求完成。超时后取消请求上下文并关闭连接。清理出站空闲连接后，服务会再等待最多 `server.shutdown_timeout` 刷新追踪数据，最后关闭数据库连接池和日志文件。
+收到 SIGINT/SIGTERM 后停止接受新连接，取消定时任务上下文，等待进行中的 HTTP 请求完成。超时后取消请求上下文并关闭连接。服务随后等待定时任务退出，清理出站空闲连接、刷新追踪数据，并关闭 RabbitMQ、Redis、数据库连接池和日志文件。
 
-默认关闭超时为 10 秒。Compose 为 API 进程留出 30 秒，覆盖 HTTP 关闭和追踪刷新的两段等待。调高 `server.shutdown_timeout` 时，请相应增大 `stop_grace_period`。
+HTTP 关闭、等待定时任务退出和追踪刷新的超时上限各为 `server.shutdown_timeout`，默认 10 秒。Compose 为 API 进程留出 40 秒。调高超时时请相应增大 `stop_grace_period`。
 
 Docker 更新时从项目根目录运行 `./deploy/docker/deploy.sh`。网关保持运行，新 API 通过健康检查后接收流量，旧 API 随后退出。部署失败时先检查入口和两个 API 的日志，再按[平滑重启说明](../deploy/docker/README.md#启动与平滑重启)确认当前后端。进程内的动态代理记录不会随切换保留。

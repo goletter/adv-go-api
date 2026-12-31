@@ -9,6 +9,7 @@
 | 启动顺序、进程信号、退出状态 | [main.go](../main.go) |
 | HTTP 监听、超时和优雅关闭 | [配置和默认值](../internal/config/server.go) · [启动和关闭](../internal/bootstrap/server.go) |
 | 增加共享服务 | [Services 和初始化顺序](../internal/bootstrap/bootstrap.go) · [数据库初始化和清理示例](../internal/bootstrap/database.go) |
+| 定时任务 | [配置示例](configuration.md#定时任务) · [调度器](../pkg/scheduler/scheduler.go) · [任务执行](../internal/bootstrap/scheduler.go) |
 | 注册接口、组装业务依赖 | [v1 路由](../internal/router/v1.go) · [依赖组装](../internal/bootstrap/router.go) |
 | 账户需求增删改查 | [请求校验](../internal/request/account_demand.go) · [请求处理](../internal/handler/account_demand.go) · [业务规则](../internal/service/account_demand.go) · [数据库操作](../internal/repository/account_demand.go) |
 | 广告报表列表与导出 | [请求参数](../internal/request/account_adv_report.go) · [接口](../internal/handler/account_adv_report.go) · [业务服务](../internal/service/account_adv_report.go) · [查询](../internal/repository/account_adv_report.go) |
@@ -19,13 +20,32 @@
 
 ## 启动顺序
 
-`main.go` 中的 `run` 依次执行 `config.Load`、`services.Setup`、`services.SetupRouter` 和 `bootstrap.RunHTTP`。需要关闭的组件在初始化成功时登记清理动作。启动失败或服务退出时，`services.Close` 按逆序释放资源。
+`main.go` 中的 `run` 依次执行 `config.Load`、`services.Setup`、`services.SetupRouter` 和 `services.RunHTTP`。成功绑定 HTTP 端口后才启动已启用的定时任务。启动失败或服务退出时，`services.Close` 按逆序释放资源。
 
 初始化顺序为日志、MySQL、Redis 和缓存、RabbitMQ、代理池、追踪器、出站客户端。日志通过 `slog.SetDefault` 对整个进程生效，同时只允许一组服务运行。即使 `Setup` 返回错误，调用方也要执行 `Close`，以释放先前已创建的资源并恢复原来的日志。
 
 ## 使用共享服务
 
 `bootstrap.Services` 统一管理数据库连接、Redis 客户端、缓存、代理池、出站 HTTP 客户端和追踪器。在 [SetupRouter](../internal/bootstrap/router.go) 中通过构造函数传入各模块需要的依赖，例如 `repository.NewAccountInsight(s.db)` 和 `service.NewProxyService(s.proxyPool)`。新增出站请求时，可将 `s.httpClient` 传给相应的业务服务，复用同一个代理池。
+
+### 编写定时任务
+
+需要定期向队列发送 JSON 时，直接配置 [publish 任务](configuration.md#定时任务)。独立 Go 程序也可以用 `adv/pkg/scheduler` 执行自定义函数。例如每天北京时间 08:00 打印计划执行时间。
+
+```go
+func runDaily(ctx context.Context) error {
+    plan, err := scheduler.Parse("0 8 * * *", "Asia/Shanghai")
+    if err != nil {
+        return err
+    }
+    plan.Run(ctx, func(ctx context.Context, at time.Time) {
+        slog.InfoContext(ctx, "执行日报任务", "scheduled_at", at)
+    })
+    return nil
+}
+```
+
+`Run` 在当前 goroutine 串行调用回调，取消 `ctx` 后退出。独立使用时需要自行处理回调错误和 panic。API 的 [任务执行代码](../internal/bootstrap/scheduler.go) 还负责多实例去重和退出清理。
 
 ### 使用 RabbitMQ
 
@@ -91,6 +111,7 @@ internal/
     database.go             初始化 MySQL 连接池和 GORM，关闭连接池
     redis.go                初始化 Redis 客户端和共享缓存
     rabbitmq.go             初始化和关闭 RabbitMQ 连接
+    scheduler.go            运行定时任务、通过 Redis 协调多个实例
     proxy.go                初始化代理池
     outbound.go             出站 HTTP 客户端和代理请求处理
     tracing.go              OpenTelemetry 采样、导出和关闭
@@ -110,6 +131,7 @@ internal/
   logging/                  日志格式、按天写入和请求上下文
     recovery.go             捕获 panic 和记录调用栈
 pkg/queue/                  RabbitMQ 消息投递和消费
+pkg/scheduler/              按时区和 Cron 表达式执行回调
 pkg/cache/                  Redis JSON 缓存
 pkg/excel/                  Excel 表格导入导出
 pkg/pagination/             页码参数、分页查询和返回结构

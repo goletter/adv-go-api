@@ -53,7 +53,7 @@ func run(args []string) (exitCode int) {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := bootstrap.RunHTTP(ctx, cfg.Server, routes); err != nil {
+	if err := services.RunHTTP(ctx, cfg, routes); err != nil {
 		slog.Error("服务运行失败", "error", err)
 		return 1
 	}
