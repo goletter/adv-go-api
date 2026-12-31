@@ -1,4 +1,4 @@
-# 由 go run ./cmd/openapi 生成，请修改 Go 注释或结构体。
+# 由 go run ./cmd/openapi 生成，请修改路由、结构体或 cmd/openapi 中的接口说明。
 components:
   headers:
     NoStore:
@@ -193,6 +193,117 @@ components:
       required:
       - status
       type: object
+    model.AccountAdvReport:
+      properties:
+        campaign_id:
+          type:
+          - string
+          - "null"
+        campaign_name:
+          type:
+          - string
+          - "null"
+        clicks:
+          type:
+          - string
+          - "null"
+        code:
+          example: "001"
+          maxLength: 100
+          type: string
+        cost_per_purchase:
+          type:
+          - string
+          - "null"
+        cost_per_reg:
+          type:
+          - string
+          - "null"
+        cpc:
+          type:
+          - string
+          - "null"
+        created_at:
+          format: date-time
+          type:
+          - string
+          - "null"
+        dollar:
+          example: "1.70"
+          type:
+          - string
+          - "null"
+        end_at:
+          format: date
+          type:
+          - string
+          - "null"
+        frequency:
+          type:
+          - string
+          - "null"
+        id:
+          format: uint64
+          maximum: 18446744073709551615
+          minimum: 0
+          type: integer
+        impressions:
+          type:
+          - string
+          - "null"
+        purchase:
+          type:
+          - string
+          - "null"
+        reach:
+          type:
+          - string
+          - "null"
+        reg:
+          type:
+          - string
+          - "null"
+        roas:
+          type:
+          - string
+          - "null"
+        spend:
+          example: "12.30"
+          type:
+          - string
+          - "null"
+        start_at:
+          format: date
+          type:
+          - string
+          - "null"
+        updated_at:
+          format: date-time
+          type:
+          - string
+          - "null"
+      required:
+      - campaign_id
+      - campaign_name
+      - clicks
+      - code
+      - cost_per_purchase
+      - cost_per_reg
+      - cpc
+      - created_at
+      - dollar
+      - end_at
+      - frequency
+      - id
+      - impressions
+      - purchase
+      - reach
+      - reg
+      - roas
+      - spend
+      - start_at
+      - updated_at
+      type: object
     model.AccountDemand:
       properties:
         batch_id:
@@ -382,6 +493,18 @@ components:
       required:
       - url
       type: object
+    response.Body-array_model_AccountAdvReport:
+      allOf:
+      - $ref: "#/components/schemas/response.Success"
+      properties:
+        data:
+          items:
+            $ref: "#/components/schemas/model.AccountAdvReport"
+          type: array
+          uniqueItems: false
+      required:
+      - data
+      type: object
     response.Body-array_model_AccountInsight:
       allOf:
       - $ref: "#/components/schemas/response.Success"
@@ -430,6 +553,15 @@ components:
       properties:
         data:
           $ref: "#/components/schemas/model.AccountInsight"
+      required:
+      - data
+      type: object
+    response.Body-service_AccountAdvReportPage:
+      allOf:
+      - $ref: "#/components/schemas/response.Success"
+      properties:
+        data:
+          $ref: "#/components/schemas/service.AccountAdvReportPage"
       required:
       - data
       type: object
@@ -509,6 +641,37 @@ components:
       - message
       - trace_id
       type: object
+    service.AccountAdvReportPage:
+      properties:
+        list:
+          items:
+            $ref: "#/components/schemas/model.AccountAdvReport"
+          type: array
+          uniqueItems: false
+        page:
+          example: 1
+          minimum: 1
+          type: integer
+        page_size:
+          example: 20
+          maximum: 100
+          minimum: 1
+          type: integer
+        total:
+          format: int64
+          minimum: 0
+          type: integer
+        total_pages:
+          format: int64
+          minimum: 0
+          type: integer
+      required:
+      - list
+      - page
+      - page_size
+      - total
+      - total_pages
+      type: object
     service.AccountDemandPage:
       properties:
         list:
@@ -577,10 +740,159 @@ components:
       scheme: bearer
       type: http
 info:
-  description: 账户需求管理、账户报表查询、内存代理管理和公开健康检查。管理接口需提供 Bearer 令牌。
+  description: 账户需求管理、账户报表和广告报表查询与导出、内存代理管理和公开健康检查。管理接口需提供 Bearer 令牌。
   title: adv-api
   version: v1
 paths:
+  /api/v1/account-adv-reports:
+    get:
+      description: 默认按页码返回分页对象，仅用 limit 或 before_id 翻页时返回数组。每个参数最多出现一次。
+      operationId: listAccountAdvReports
+      parameters:
+      - description: 不包含该记录，不能与 page 或 page_size 同传。
+        in: query
+        name: before_id
+        schema:
+          format: uint64
+          maximum: 18446744073709551615
+          minimum: 0
+          type: integer
+      - description: 广告系列 ID。
+        in: query
+        name: campaign_id
+        schema:
+          maxLength: 100
+          type: string
+      - description: 账户编号，保留前导零。
+        example: "001"
+        in: query
+        name: code
+        schema:
+          maxLength: 100
+          type: string
+      - description: 结束日期上界，包含当天。
+        example: "2026-01-31"
+        in: query
+        name: end_at
+        schema:
+          format: date
+          type: string
+      - description: 游标模式条数，与 page 同传时作为每页条数，不能与 page_size 同传。
+        in: query
+        name: limit
+        schema:
+          maximum: 100
+          minimum: 1
+          type: integer
+      - description: 页码，默认 1。
+        in: query
+        name: page
+        schema:
+          minimum: 1
+          type: integer
+      - description: 每页条数，默认 20。
+        in: query
+        name: page_size
+        schema:
+          maximum: 100
+          minimum: 1
+          type: integer
+      - description: 开始日期下界，包含当天。
+        example: "2026-01-01"
+        in: query
+        name: start_at
+        schema:
+          format: date
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: "#/components/schemas/response.Body-service_AccountAdvReportPage"
+                - $ref: "#/components/schemas/response.Body-array_model_AccountAdvReport"
+          description: OK
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+            X-Trace-ID:
+              $ref: "#/components/headers/TraceID"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+      summary: 按记录 ID 倒序查询广告报表
+      tags:
+      - 广告报表
+  /api/v1/account-adv-reports/export:
+    get:
+      description: 按记录 ID 倒序导出全部匹配记录，空结果仅包含表头。不接受分页参数。
+      operationId: exportAccountAdvReports
+      parameters:
+      - description: 广告系列 ID。
+        in: query
+        name: campaign_id
+        schema:
+          maxLength: 100
+          type: string
+      - description: 账户编号，保留前导零。
+        example: "001"
+        in: query
+        name: code
+        schema:
+          maxLength: 100
+          type: string
+      - description: 结束日期上界，包含当天。
+        example: "2026-01-31"
+        in: query
+        name: end_at
+        schema:
+          format: date
+          type: string
+      - description: 开始日期下界，包含当天。
+        example: "2026-01-01"
+        in: query
+        name: start_at
+        schema:
+          format: date
+          type: string
+      responses:
+        "200":
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                format: binary
+                type: string
+          description: 广告报表 XLSX 文件
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            Content-Disposition:
+              description: attachment; filename=account-adv-reports.xlsx
+              schema:
+                type: string
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+            X-Trace-ID:
+              $ref: "#/components/headers/TraceID"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+      summary: 导出广告报表 Excel
+      tags:
+      - 广告报表
   /api/v1/account-demands:
     get:
       description: 按 ID 倒序，支持组合精确筛选。字符串为空时忽略，参数不能重复。
@@ -984,6 +1296,48 @@ paths:
       summary: 按记录 ID 倒序查询账户报表
       tags:
       - 账户报表
+  /api/v1/account-insights/export:
+    get:
+      description: 按记录 ID 倒序导出全部匹配记录，空结果仅包含表头。仅支持 code 参数。
+      operationId: exportAccountInsights
+      parameters:
+      - description: 账户编号，保留前导零。省略或为空时导出所有账户。
+        example: "001"
+        in: query
+        name: code
+        schema:
+          maxLength: 100
+          type: string
+      responses:
+        "200":
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                format: binary
+                type: string
+          description: 账户报表 XLSX 文件
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            Content-Disposition:
+              description: attachment; filename=account-insights.xlsx
+              schema:
+                type: string
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+            X-Trace-ID:
+              $ref: "#/components/headers/TraceID"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+      summary: 导出账户报表 Excel
+      tags:
+      - 账户报表
   /api/v1/account-insights/{id}:
     get:
       operationId: getAccountInsight
@@ -1156,6 +1510,7 @@ tags:
 - name: 系统
 - name: 账户需求
 - name: 账户报表
+- name: 广告报表
 - name: 代理管理
 servers:
 - description: 本机默认地址

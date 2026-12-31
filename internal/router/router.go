@@ -3,6 +3,7 @@ package router
 
 import (
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -15,9 +16,10 @@ import (
 )
 
 type Handlers struct {
-	Proxies         *handler.Proxy
-	AccountInsights *handler.AccountInsight
-	AccountDemands  *handler.AccountDemand
+	AccountAdvReports *handler.AccountAdvReport
+	Proxies           *handler.Proxy
+	AccountInsights   *handler.AccountInsight
+	AccountDemands    *handler.AccountDemand
 }
 
 func New(logger *slog.Logger, tracer trace.Tracer, adminToken string, handlers Handlers, trustedProxyHops int) http.Handler {
@@ -42,20 +44,23 @@ func registerRoutes(root, api routeMux, handlers Handlers) {
 	registerV1(api, handlers)
 }
 
-// Patterns 按实际注册流程收集显式声明的方法和路径，不执行处理器。
-func Patterns() []string {
-	var patterns patternList
-	registerRoutes(&patterns, &patterns, Handlers{})
-	slices.Sort(patterns)
-	return patterns
+// Routes 收集实际注册的路由，供文档生成使用，不调用处理器。
+func Routes() map[string]http.HandlerFunc {
+	routes := routeMap{}
+	registerRoutes(routes, routes, Handlers{})
+	return routes
 }
 
-type patternList []string
+func Patterns() []string {
+	return slices.Sorted(maps.Keys(Routes()))
+}
 
-func (p *patternList) HandleFunc(pattern string, _ func(http.ResponseWriter, *http.Request)) {
+type routeMap map[string]http.HandlerFunc
+
+func (m routeMap) HandleFunc(pattern string, fn func(http.ResponseWriter, *http.Request)) {
 	// 不带方法的路径用于返回 405，不是独立接口。
 	if strings.Contains(pattern, " ") {
-		*p = append(*p, pattern)
+		m[pattern] = fn
 	}
 }
 

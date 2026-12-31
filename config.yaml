@@ -28,6 +28,26 @@ mysql:
   max_idle_conns: 5
   conn_max_lifetime: 3m
 
+redis:
+  enabled: false
+  host: "127.0.0.1"
+  port: 16379
+  username: ""
+  password: "123456"
+  db: 0
+  tls: false
+  connect_timeout: 5s
+
+rabbitmq:
+  enabled: false
+  host: "127.0.0.1"
+  port: 15673
+  username: "admin"
+  password: "xZKFCt4gs56w"
+  vhost: "/"
+  tls: false
+  connect_timeout: 5s
+
 proxy:
   # 可在环境配置中用完整列表覆盖，或启动后通过管理接口添加。
   # urls:

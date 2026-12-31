@@ -38,6 +38,26 @@ type fileConfig struct {
 		MaxIdleConns    fileInt    `yaml:"max_idle_conns"`
 		ConnMaxLifetime string     `yaml:"conn_max_lifetime"`
 	} `yaml:"mysql"`
+	Redis struct {
+		Enabled        bool       `yaml:"enabled"`
+		Host           fileString `yaml:"host"`
+		Port           fileInt    `yaml:"port"`
+		Username       fileString `yaml:"username"`
+		Password       fileString `yaml:"password"`
+		DB             fileInt    `yaml:"db"`
+		TLS            bool       `yaml:"tls"`
+		ConnectTimeout string     `yaml:"connect_timeout"`
+	} `yaml:"redis"`
+	RabbitMQ struct {
+		Enabled        bool       `yaml:"enabled"`
+		Host           fileString `yaml:"host"`
+		Port           fileInt    `yaml:"port"`
+		Username       fileString `yaml:"username"`
+		Password       fileString `yaml:"password"`
+		VHost          fileString `yaml:"vhost"`
+		TLS            bool       `yaml:"tls"`
+		ConnectTimeout string     `yaml:"connect_timeout"`
+	} `yaml:"rabbitmq"`
 	Proxy struct {
 		URLs             []string `yaml:"urls"`
 		FailureThreshold fileInt  `yaml:"failure_threshold"`
@@ -81,6 +101,22 @@ func newFileConfig(cfg *Config) fileConfig {
 	values.Server.MaxHeaderBytes = fileInt(cfg.Server.MaxHeaderBytes)
 	values.Server.ShutdownTimeout = cfg.Server.ShutdownTimeout.String()
 	values.Auth.AdminToken = fileString(cfg.Auth.AdminToken)
+	values.RabbitMQ.Enabled = cfg.RabbitMQ.Enabled
+	values.RabbitMQ.Host = fileString(cfg.RabbitMQ.Host)
+	values.RabbitMQ.Port = fileInt(cfg.RabbitMQ.Port)
+	values.RabbitMQ.Username = fileString(cfg.RabbitMQ.Username)
+	values.RabbitMQ.Password = fileString(cfg.RabbitMQ.Password)
+	values.RabbitMQ.VHost = fileString(cfg.RabbitMQ.VHost)
+	values.RabbitMQ.TLS = cfg.RabbitMQ.TLS
+	values.RabbitMQ.ConnectTimeout = cfg.RabbitMQ.ConnectTimeout.String()
+	values.Redis.Enabled = cfg.Redis.Enabled
+	values.Redis.Host = fileString(cfg.Redis.Host)
+	values.Redis.Port = fileInt(cfg.Redis.Port)
+	values.Redis.Username = fileString(cfg.Redis.Username)
+	values.Redis.Password = fileString(cfg.Redis.Password)
+	values.Redis.DB = fileInt(cfg.Redis.DB)
+	values.Redis.TLS = cfg.Redis.TLS
+	values.Redis.ConnectTimeout = cfg.Redis.ConnectTimeout.String()
 	values.MySQL.Enabled = cfg.MySQL.Enabled
 	values.MySQL.Host = fileString(cfg.MySQL.Host)
 	values.MySQL.Port = fileInt(cfg.MySQL.Port)
@@ -112,6 +148,8 @@ func (values fileConfig) apply(cfg *Config) error {
 		{"server.write_timeout", values.Server.WriteTimeout, &cfg.Server.WriteTimeout},
 		{"server.idle_timeout", values.Server.IdleTimeout, &cfg.Server.IdleTimeout},
 		{"server.shutdown_timeout", values.Server.ShutdownTimeout, &cfg.Server.ShutdownTimeout},
+		{"rabbitmq.connect_timeout", values.RabbitMQ.ConnectTimeout, &cfg.RabbitMQ.ConnectTimeout},
+		{"redis.connect_timeout", values.Redis.ConnectTimeout, &cfg.Redis.ConnectTimeout},
 		{"mysql.connect_timeout", values.MySQL.ConnectTimeout, &cfg.MySQL.ConnectTimeout},
 		{"mysql.conn_max_lifetime", values.MySQL.ConnMaxLifetime, &cfg.MySQL.ConnMaxLifetime},
 		{"proxy.cooldown", values.Proxy.Cooldown, &cfg.Proxy.Cooldown},
@@ -127,6 +165,20 @@ func (values fileConfig) apply(cfg *Config) error {
 	cfg.Server.TrustedProxyHops = int(values.Server.TrustedProxyHops)
 	cfg.Server.MaxHeaderBytes = int(values.Server.MaxHeaderBytes)
 	cfg.Auth.AdminToken = string(values.Auth.AdminToken)
+	cfg.RabbitMQ.Enabled = values.RabbitMQ.Enabled
+	cfg.RabbitMQ.Host = string(values.RabbitMQ.Host)
+	cfg.RabbitMQ.Port = int(values.RabbitMQ.Port)
+	cfg.RabbitMQ.Username = string(values.RabbitMQ.Username)
+	cfg.RabbitMQ.Password = string(values.RabbitMQ.Password)
+	cfg.RabbitMQ.VHost = string(values.RabbitMQ.VHost)
+	cfg.RabbitMQ.TLS = values.RabbitMQ.TLS
+	cfg.Redis.Enabled = values.Redis.Enabled
+	cfg.Redis.Host = string(values.Redis.Host)
+	cfg.Redis.Port = int(values.Redis.Port)
+	cfg.Redis.Username = string(values.Redis.Username)
+	cfg.Redis.Password = string(values.Redis.Password)
+	cfg.Redis.DB = int(values.Redis.DB)
+	cfg.Redis.TLS = values.Redis.TLS
 	cfg.MySQL.Enabled = values.MySQL.Enabled
 	cfg.MySQL.Host = string(values.MySQL.Host)
 	cfg.MySQL.Port = int(values.MySQL.Port)

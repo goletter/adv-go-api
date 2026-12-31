@@ -27,6 +27,12 @@ func (c Config) Validate() error {
 	if err := c.MySQL.Validate(); err != nil {
 		return err
 	}
+	if err := c.Redis.Validate(); err != nil {
+		return err
+	}
+	if err := c.RabbitMQ.Validate(); err != nil {
+		return err
+	}
 	if err := c.Log.Validate(); err != nil {
 		return err
 	}

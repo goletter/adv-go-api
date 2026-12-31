@@ -31,6 +31,12 @@ restore_route() {
 }
 
 docker compose config -q
+# API 使用 --no-deps 发布，需先启动已配置的共享服务。
+if docker compose config --services | grep -qx rabbitmq; then
+    docker compose up -d --wait --wait-timeout 150 redis rabbitmq
+else
+    docker compose up -d --wait --wait-timeout 60 redis
+fi
 docker compose up -d --no-deps --no-recreate gateway
 
 # 从运行中的网关读取目标，避免本地记录在发布中断或机器重启后失效。

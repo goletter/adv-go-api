@@ -21,7 +21,8 @@ docker compose -f deploy/docker/docker-compose.yaml logs --tail=100 api api-next
 | 健康检查成功，管理接口返回 503 | `尚未配置管理令牌` 需要设置 `ADV_ADMIN_TOKEN` 后重启。账户需求或报表返回 `MySQL 未启用` 时，检查 `ADV_MYSQL_ENABLED` |
 | 账户需求返回 409 或 500 | 409 时按 `order_no` 核对已有记录。500 时检查 `account_demands` 表结构、[读写权限](configuration.md#mysql)和数据库连接 |
 | 401 或 404 | 核对 Bearer 请求头、路径和版本。管理接口先鉴权，当前仅启用 v1。删除代理前请重新列出当前进程的代理 ID |
-| 报表返回 400、404 或 500 | 400 检查[分页参数组合](api.md#账户报表)或详情 ID。详情 404 时确认使用的是[报表记录 ID](api.md#账户报表详情)。500 检查 `account_insights` 表、列、读取权限与数据库连通性 |
+| Excel 导出提示 `socket hang up` | 按请求 ID 检查 `aborted`、`duration_ms`、`response_body_bytes` 和“报表下载中断”日志。响应头中的 200 无法证明文件完整，需对比 `Content-Length` 和实际下载字节数。导出在工作簿生成后才发送响应头，检查客户端和反向代理的等待时限是否覆盖生成时间 |
+| 报表返回 400、404 或 500 | 400 检查[分页参数组合](api.md#账户报表)或详情 ID。详情 404 时确认使用的是[报表记录 ID](api.md#账户报表详情)。500 检查对应的 `account_insights` 或 `account_adv_reports` 表、列、读取权限与数据库连通性 |
 | 列表有代理，但请求没有可用代理 | 看 `available` 和 `cooldown_until`。全部冷却时等待冷却结束或添加其他可用代理。重启后动态修改会丢失 |
 | 有追踪 ID，采集器看不到数据 | 先检查是否配置 OTLP 端点，再确认网络、采样比例和上游采样决定。只有已采样的 span 会导出 |
 

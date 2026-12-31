@@ -7,12 +7,16 @@ import (
 	"net/http"
 	"sync"
 
+	amqp "github.com/rabbitmq/amqp091-go"
+	"github.com/redis/go-redis/v9"
 	"go.opentelemetry.io/otel/trace"
 	"gorm.io/gorm"
 
 	"adv/internal/config"
 	"adv/internal/logging"
+	"adv/pkg/cache"
 	"adv/pkg/proxypool"
+	"adv/pkg/queue"
 )
 
 // Setup 会替换进程默认日志，同一时间只允许一组服务运行。
@@ -23,7 +27,11 @@ var (
 
 // Services 持有启动时创建的共享资源，零值可直接调用 Setup。
 type Services struct {
-	db         *gorm.DB // 未启用 MySQL 时为 nil
+	db         *gorm.DB         // 未启用 MySQL 时为 nil
+	redis      *redis.Client    // 未启用 Redis 时为 nil
+	rabbitMQ   *amqp.Connection // 每个发布者或消费者独立创建通道
+	queue      queue.Client
+	cache      cache.Cache
 	proxyPool  *proxypool.Pool
 	httpClient *http.Client // 通过共享代理池发送请求
 	tracer     trace.Tracer // 未启用链路追踪时为 nil
@@ -48,6 +56,12 @@ func (s *Services) Setup(cfg config.Config) error {
 		return err
 	}
 	if err := s.setupDatabase(cfg.MySQL); err != nil {
+		return err
+	}
+	if err := s.setupRedis(cfg.Redis, cfg.Env); err != nil {
+		return err
+	}
+	if err := s.setupRabbitMQ(cfg.RabbitMQ); err != nil {
 		return err
 	}
 	if err := s.setupProxyPool(cfg.Proxy); err != nil {

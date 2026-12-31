@@ -11,7 +11,9 @@
 | 增加共享服务 | [Services 和初始化顺序](../internal/bootstrap/bootstrap.go) · [数据库初始化和清理示例](../internal/bootstrap/database.go) |
 | 注册接口、组装业务依赖 | [v1 路由](../internal/router/v1.go) · [依赖组装](../internal/bootstrap/router.go) |
 | 账户需求增删改查 | [请求校验](../internal/request/account_demand.go) · [请求处理](../internal/handler/account_demand.go) · [业务规则](../internal/service/account_demand.go) · [数据库操作](../internal/repository/account_demand.go) |
+| 广告报表列表与导出 | [请求参数](../internal/request/account_adv_report.go) · [接口](../internal/handler/account_adv_report.go) · [业务服务](../internal/service/account_adv_report.go) · [查询](../internal/repository/account_adv_report.go) |
 | 账户报表参数与返回值 | [参数校验](../internal/request/account_insight.go) · [请求处理](../internal/handler/account_insight.go) · [响应格式](../internal/response/json.go) |
+| Excel 导入导出 | [用法与限制](../pkg/excel/README.md) · [实现](../pkg/excel/excel.go) |
 | 通用分页与报表查询 | [分页参数](../pkg/pagination/query.go) · [分页查询](../pkg/pagination/pagination.go) · [报表服务](../internal/service/account_insight.go) · [GORM 查询](../internal/repository/account_insight.go) |
 | 鉴权、日志、追踪和异常处理 | [管理令牌](../internal/middleware/admin.go) · [请求流程](../internal/middleware/http.go) · [访问日志](../internal/middleware/access.go) · [异常日志](../internal/logging/recovery.go) · [追踪初始化](../internal/bootstrap/tracing.go) · [请求追踪](../internal/middleware/trace.go) |
 
@@ -19,11 +21,60 @@
 
 `main.go` 中的 `run` 依次执行 `config.Load`、`services.Setup`、`services.SetupRouter` 和 `bootstrap.RunHTTP`。需要关闭的组件在初始化成功时登记清理动作。启动失败或服务退出时，`services.Close` 按逆序释放资源。
 
-初始化顺序为日志、MySQL、代理池、追踪器、出站客户端。日志通过 `slog.SetDefault` 对整个进程生效，同时只允许一组服务运行。即使 `Setup` 返回错误，调用方也要执行 `Close`，以释放先前已创建的资源并恢复原来的日志。
+初始化顺序为日志、MySQL、Redis 和缓存、RabbitMQ、代理池、追踪器、出站客户端。日志通过 `slog.SetDefault` 对整个进程生效，同时只允许一组服务运行。即使 `Setup` 返回错误，调用方也要执行 `Close`，以释放先前已创建的资源并恢复原来的日志。
 
 ## 使用共享服务
 
-`bootstrap.Services` 统一管理数据库连接、代理池、出站 HTTP 客户端和追踪器。在 [SetupRouter](../internal/bootstrap/router.go) 中通过构造函数传入各模块需要的依赖，例如 `repository.NewAccountInsight(s.db)` 和 `service.NewProxyService(s.proxyPool)`。新增出站请求时，可将 `s.httpClient` 传给相应的业务服务，复用同一个代理池。
+`bootstrap.Services` 统一管理数据库连接、Redis 客户端、缓存、代理池、出站 HTTP 客户端和追踪器。在 [SetupRouter](../internal/bootstrap/router.go) 中通过构造函数传入各模块需要的依赖，例如 `repository.NewAccountInsight(s.db)` 和 `service.NewProxyService(s.proxyPool)`。新增出站请求时，可将 `s.httpClient` 传给相应的业务服务，复用同一个代理池。
+
+### 使用 RabbitMQ
+
+连接由 `Services` 统一管理。按需注入 `s.queue`，通过 [Publish 和 Consume](../pkg/queue/README.md) 投递和消费消息。未启用时操作返回 `queue.ErrDisabled`。
+
+设置测试服务的 `ADV_RABBITMQ_*` 连接参数后，执行以下命令。测试会创建随机命名的持久化队列，验证发布确认、失败重投和消费确认，最后删除测试队列并关闭连接。
+
+```sh
+ADV_RABBITMQ_TEST=1 go test -count=1 -run TestRabbitMQRoundTrip ./internal/bootstrap
+```
+
+### 使用缓存
+
+在 `SetupRouter` 中将 `s.cache` 传给需要缓存的服务。它复用 Redis 连接池，键前缀为 `adv:<运行环境>:cache:`。独立使用 [pkg/cache](../pkg/cache/cache.go) 时可通过 `cache.New(client, "example:")` 自定义前缀，客户端由创建方关闭。
+
+```go
+func example(ctx context.Context, c cache.Cache) error {
+    const key = "account:42:name"
+    if err := c.Set(ctx, key, "示例账户", 5*time.Minute); err != nil {
+        return err
+    }
+    var name string
+    hit, err := c.Get(ctx, key, &name)
+    if err != nil {
+        return err
+    }
+    if hit {
+        fmt.Println(name)
+    }
+    return c.Delete(ctx, key)
+}
+```
+
+`Get` 将 JSON 解码到非空指针。键不存在时返回 `false, nil`，读取或解码失败会返回错误。只判断键是否存在可用 `Exists`。过期时间为零表示不设过期时间，负数返回 `cache.ErrInvalidTTL`。关闭 Redis 时，缓存读取始终未命中，写入和删除跳过执行。
+
+[`Remember`](../pkg/cache/remember.go) 命中时直接填充目标变量，不刷新过期时间。未命中时由回调填充同一个变量，回调成功后写入缓存。
+
+```go
+var name string
+err := c.Remember(ctx, "account:42:name", 5*time.Minute, &name, func(ctx context.Context) error {
+    var err error
+    name, err = loadAccountName(ctx, 42)
+    return err
+})
+```
+
+关闭缓存时每次执行回调。读取失败时直接返回错误，写入失败时返回错误并保留已加载的值。同一个键并发未命中时，多个请求可能分别执行回调。
+
+[列表操作](../pkg/cache/list.go)使用独立的 Redis 列表键。可调用 `n, err := c.RPush(ctx, "jobs", job1, job2)` 按顺序追加一个或多个元素，`n` 为追加后的列表长度。声明 `var jobs []Job` 后，调用 `err = c.LRange(ctx, "jobs", 0, -1, &jobs)` 读取全部元素。起止索引均包含在范围内，负索引从末尾计算。键不存在或缓存关闭时读取结果为空切片，解码失败时原切片保持不变。
 
 ## 目录和依赖方向
 
@@ -38,6 +89,8 @@ internal/
     bootstrap.go            共享服务及其初始化和清理顺序
     logger.go               日志初始化和清理
     database.go             初始化 MySQL 连接池和 GORM，关闭连接池
+    redis.go                初始化 Redis 客户端和共享缓存
+    rabbitmq.go             初始化和关闭 RabbitMQ 连接
     proxy.go                初始化代理池
     outbound.go             出站 HTTP 客户端和代理请求处理
     tracing.go              OpenTelemetry 采样、导出和关闭
@@ -56,6 +109,9 @@ internal/
 
   logging/                  日志格式、按天写入和请求上下文
     recovery.go             捕获 panic 和记录调用栈
+pkg/queue/                  RabbitMQ 消息投递和消费
+pkg/cache/                  Redis JSON 缓存
+pkg/excel/                  Excel 表格导入导出
 pkg/pagination/             页码参数、分页查询和返回结构
 pkg/proxypool/              通用并发安全代理池
 examples/                   Facebook、TikTok 独立示例
@@ -87,9 +143,13 @@ examples/                   Facebook、TikTok 独立示例
 4. 在 `internal/router/v1.go` 注册管理接口。公开接口注册到 [registerRoutes](../internal/router/router.go) 的 `root`。目前只启用 v1，`v2.go` 保留示例，启用时需在 `registerRoutes` 显式调用 `registerV2`。
 5. 用 `net/http/httptest` 构造请求，检查正常请求、缺少令牌、参数错误和业务边界的响应。
 
-参考[代理接口](../internal/handler/proxy.go)编写 Swaggo 注释。用 `@Param` 声明入参，`@Success` 引用 `response.Body[类型]` 或 `response.Empty`，`@Failure 400,404` 可合并业务错误码。生成器统一补充响应头，以及管理接口的 Bearer 鉴权和 401、500、503 响应。
+在 [operations.go](../cmd/openapi/operations.go) 按处理器名登记接口说明，例如 `AccountAdvReport.List`。路径和方法取自实际注册结果。处理器里无需写 Swaggo 注解。新增处理器缺少说明、说明对应的路由已删除或操作 ID 重复时，生成命令会报错。
 
-执行 `go run ./cmd/openapi` 核对路由并生成文档，提交 [openapi.yaml](openapi.yaml) 后可[导入 Apifox](README.md#导入-apifox)。项目在 `go.mod` 固定 Swaggo v2 候选版以生成 OpenAPI 3.1。涉及调用方式变化时，同步更新[接口说明](api.md)。
+- `params` 保存参数说明。列表和导出可以共享筛选参数。带参数的接口默认声明 400，额外业务错误用 `failures` 指定。
+- `data` 填写成功响应的数据类型。省略时，报表的 `List` 按同名模型生成分页和游标响应，`Export` 自动生成 Excel 下载响应，其他方法默认返回 `response.Empty`。
+- 生成器统一补充响应头、管理接口的 Bearer 鉴权和 401、500、503 响应。
+
+在项目根目录执行 `go generate .` 或 `go run ./cmd/openapi` 核对路由并生成文档，提交 [openapi.yaml](openapi.yaml) 后可[导入 Apifox](README.md#导入-apifox)。项目在 `go.mod` 固定 Swaggo v2 候选版以生成 OpenAPI 3.1。涉及调用方式变化时，同步更新[接口说明](api.md)。
 
 ## 数据库查询示例
 

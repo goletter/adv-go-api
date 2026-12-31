@@ -13,9 +13,17 @@ func registerV1(api routeMux, h Handlers) {
 		http.MethodPatch:  h.AccountDemands.Update,
 		http.MethodDelete: h.AccountDemands.Delete,
 	})
+	registerResource(api, "/api/v1/account-adv-reports", map[string]http.HandlerFunc{
+		http.MethodGet: h.AccountAdvReports.List,
+	})
+	registerResource(api, "/api/v1/account-adv-reports/export", map[string]http.HandlerFunc{
+		http.MethodGet: h.AccountAdvReports.Export,
+	})
 	registerResource(api, "/api/v1/account-insights", map[string]http.HandlerFunc{
 		http.MethodGet: h.AccountInsights.List,
 	})
+	// export 与 {id} 同为只读，共用下方的 405 处理，避免无方法的静态路径与 GET {id} 冲突。
+	api.HandleFunc("GET /api/v1/account-insights/export", h.AccountInsights.Export)
 	registerResource(api, "/api/v1/account-insights/{id}", map[string]http.HandlerFunc{
 		http.MethodGet: h.AccountInsights.Detail,
 	})

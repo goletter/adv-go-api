@@ -15,10 +15,10 @@
 可以直接导入 [openapi.yaml](openapi.yaml)。更新接口后，在项目根目录执行以下命令，无需安装 Swaggo CLI、启动服务或连接 MySQL。
 
 ```sh
-go run ./cmd/openapi
+go generate .
 ```
 
-Swaggo 从 [Handler 注释和 Go 结构体](development.md#新增业务接口)生成 `docs/openapi.yaml` 和 `docs/openapi.json`。YAML 随代码提交，JSON 仅保留在本地。两个文件都会被重新生成，无需手改。
+生成器读取实际路由、Go 结构体和[接口说明](../cmd/openapi/operations.go)，通过 Swaggo 生成 `docs/openapi.yaml` 和 `docs/openapi.json`。YAML 随代码提交，JSON 仅保留在本地。两个文件都会被重新生成，无需手改。
 
 1. 在 Apifox 项目中打开「项目设置 → 导入数据」，拖入其中一个文件，格式选择 OpenAPI/Swagger。
 2. 使用可视化导入时勾选「导入 Security Scheme」，将全局鉴权应用到根目录，让未单独声明鉴权的接口继承父级。已有项目先核对合并方式，详见 [Apifox 导入说明](https://docs.apifox.com/import-openapi-swagger)。

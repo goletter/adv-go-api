@@ -1,4 +1,4 @@
-// Command openapi 从 Go 注释和结构体生成可直接导入 Apifox 的文档。
+// Command openapi 从注册路由和结构体生成可直接导入 Apifox 的文档。
 package main
 
 import (
@@ -19,6 +19,19 @@ import (
 	"adv/internal/router"
 )
 
+// @title adv-api
+// @version v1
+// @description 账户需求管理、账户报表和广告报表查询与导出、内存代理管理和公开健康检查。管理接口需提供 Bearer 令牌。
+// @servers.url http://127.0.0.1:8080
+// @servers.description 本机默认地址
+// @tag.name 系统
+// @tag.name 账户需求
+// @tag.name 账户报表
+// @tag.name 广告报表
+// @tag.name 代理管理
+// @security adminToken
+// @securityDefinitions.bearerauth adminToken
+// @description 使用服务启动时配置的管理令牌，Bearer Token 输入框只填令牌原值。
 func main() {
 	patterns := router.Patterns()
 	data, err := generate(patterns)
@@ -43,7 +56,7 @@ func yamlDocument(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append([]byte("# 由 go run ./cmd/openapi 生成，请修改 Go 注释或结构体。\n"), yml...), nil
+	return append([]byte("# 由 go run ./cmd/openapi 生成，请修改路由、结构体或 cmd/openapi 中的接口说明。\n"), yml...), nil
 }
 
 func generate(patterns []string) ([]byte, error) {
@@ -55,7 +68,10 @@ func generate(patterns []string) ([]byte, error) {
 	)
 	parser.ParseInternal = true
 	parser.RequiredByDefault = true
-	if err := parser.ParseAPI(".", "main.go", 0); err != nil {
+	if err := parser.ParseAPI(".", "cmd/openapi/main.go", 0); err != nil {
+		return nil, err
+	}
+	if err := parseOperations(parser, router.Routes()); err != nil {
 		return nil, err
 	}
 	doc := parser.GetOpenAPI()
@@ -70,12 +86,6 @@ func generate(patterns []string) ([]byte, error) {
 	ids := make(map[string]string)
 	for path, item := range doc.Paths.Spec.Paths {
 		p := item.Spec.Spec
-		// 同一个 Update 处理器注册了 PUT 和 PATCH。Swaggo 默认共用同一个操作对象。
-		if p.Put != nil && p.Patch != nil && p.Put.Spec == p.Patch.Spec {
-			patch := *p.Put.Spec
-			patch.OperationID = "patch" + strings.TrimPrefix(patch.OperationID, "update")
-			p.Patch = spec.NewExtendable(&patch)
-		}
 		for method, entry := range map[string]*spec.Extendable[spec.Operation]{
 			"GET": p.Get, "POST": p.Post, "PUT": p.Put, "PATCH": p.Patch, "DELETE": p.Delete,
 			"HEAD": p.Head, "OPTIONS": p.Options, "TRACE": p.Trace,
@@ -86,13 +96,13 @@ func generate(patterns []string) ([]byte, error) {
 			pattern := method + " " + path
 			op := entry.Spec
 			if op.OperationID == "" {
-				return nil, fmt.Errorf("%s 缺少 @ID", pattern)
+				return nil, fmt.Errorf("%s 缺少 operationId", pattern)
 			}
 			if len(op.Responses.Spec.Response) == 0 {
-				return nil, fmt.Errorf("%s 缺少响应定义，请补充 @Success", pattern)
+				return nil, fmt.Errorf("%s 缺少响应定义，请检查返回类型", pattern)
 			}
 			if other, ok := ids[op.OperationID]; ok {
-				return nil, fmt.Errorf("%s 和 %s 的 @ID %s 重复", pattern, other, op.OperationID)
+				return nil, fmt.Errorf("%s 和 %s 的 operationId %s 重复", pattern, other, op.OperationID)
 			}
 			ids[op.OperationID] = pattern
 			documented[pattern] = true
@@ -117,7 +127,7 @@ func generate(patterns []string) ([]byte, error) {
 		delete(documented, pattern)
 	}
 	if len(missing) > 0 || len(documented) > 0 {
-		return nil, fmt.Errorf("Swaggo 注释缺少 %v，服务未注册 %v", missing, slices.Sorted(maps.Keys(documented)))
+		return nil, fmt.Errorf("生成文档缺少 %v，服务未注册 %v", missing, slices.Sorted(maps.Keys(documented)))
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

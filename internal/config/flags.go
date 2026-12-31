@@ -46,6 +46,8 @@ func parseFlags(cfg *Config, args []string, output io.Writer) (commandLine, erro
 	bind(setters, fs.String, "addr", &cfg.Server.Address, "HTTP 服务监听地址")
 	bind(setters, fs.Int, "trusted-proxy-hops", &cfg.Server.TrustedProxyHops, "请求日志信任的反向代理跳数，0 表示忽略转发头")
 	bind(setters, fs.Duration, "shutdown-timeout", &cfg.Server.ShutdownTimeout, "服务优雅关闭超时")
+	bind(setters, fs.Bool, "rabbitmq-enabled", &cfg.RabbitMQ.Enabled, "启用 RabbitMQ 连接")
+	bind(setters, fs.Bool, "redis-enabled", &cfg.Redis.Enabled, "启用 Redis 连接")
 	bind(setters, fs.Bool, "mysql-enabled", &cfg.MySQL.Enabled, "启用 MySQL 数据库连接")
 
 	proxies := fs.String("proxies", "", "初始代理 URL，多个用英文逗号分隔")

@@ -25,7 +25,22 @@ x-api: &api
     ADV_MYSQL_USERNAME: ${ADV_MYSQL_USERNAME:-}
     ADV_MYSQL_PASSWORD: ${ADV_MYSQL_PASSWORD:-}
     ADV_MYSQL_DATABASE: ${ADV_MYSQL_DATABASE:-}
+    ADV_REDIS_ENABLED: "true"
+    ADV_REDIS_HOST: redis
+    ADV_REDIS_PASSWORD: ${ADV_REDIS_PASSWORD:-}
+    ADV_REDIS_DB: ${ADV_REDIS_DB:-0}
+    ADV_RABBITMQ_ENABLED: ${ADV_RABBITMQ_ENABLED:-false}
+    ADV_RABBITMQ_HOST: ${ADV_RABBITMQ_HOST:-127.0.0.1}
+    ADV_RABBITMQ_PORT: ${ADV_RABBITMQ_PORT:-5672}
+    ADV_RABBITMQ_USERNAME: ${ADV_RABBITMQ_USERNAME:-adv}
+    ADV_RABBITMQ_PASSWORD: ${ADV_RABBITMQ_PASSWORD:-}
+    ADV_RABBITMQ_VHOST: ${ADV_RABBITMQ_VHOST:-/}
+    ADV_RABBITMQ_TLS: ${ADV_RABBITMQ_TLS:-false}
+    ADV_RABBITMQ_CONNECT_TIMEOUT: ${ADV_RABBITMQ_CONNECT_TIMEOUT:-5s}
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+  depends_on:
+    redis:
+      condition: service_healthy
   read_only: true
   cap_drop: [ALL]
   security_opt:
@@ -37,6 +52,21 @@ x-api: &api
   logging: *logs
 
 services:
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${ADV_REDIS_PASSWORD:-}"]
+    environment:
+      REDISCLI_AUTH: ${ADV_REDIS_PASSWORD:-}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+    logging: *logs
+
   api:
     <<: *api
     image: adv-api:local
@@ -69,4 +99,5 @@ services:
     logging: *logs
 
 volumes:
+  redis_data:
   gateway_config:

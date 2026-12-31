@@ -1,0 +1,42 @@
+# 与 docker-compose.yaml 合并使用，两个 API 实例共享同一台 RabbitMQ。
+x-rabbitmq-client: &rabbitmq-client
+  environment:
+    ADV_RABBITMQ_ENABLED: "true"
+    ADV_RABBITMQ_HOST: rabbitmq
+    ADV_RABBITMQ_PORT: "5672"
+    ADV_RABBITMQ_TLS: "false"
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+
+services:
+  api:
+    <<: *rabbitmq-client
+  api-next:
+    <<: *rabbitmq-client
+
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${ADV_RABBITMQ_USERNAME:-adv}
+      RABBITMQ_DEFAULT_PASS: ${ADV_RABBITMQ_PASSWORD:?请先设置 ADV_RABBITMQ_PASSWORD}
+      RABBITMQ_DEFAULT_VHOST: ${ADV_RABBITMQ_VHOST:-/}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 8s
+      start_period: 30s
+      retries: 6
+    restart: unless-stopped
+    stop_grace_period: 60s
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  rabbitmq_data:

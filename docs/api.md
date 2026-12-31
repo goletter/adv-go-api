@@ -10,7 +10,10 @@
 | GET | `/api/v1/account-demands/{id}` | [账户需求详情](#查看修改和删除) | Bearer |
 | PUT、PATCH | `/api/v1/account-demands/{id}` | [修改账户需求](#查看修改和删除) | Bearer |
 | DELETE | `/api/v1/account-demands/{id}` | [删除账户需求](#查看修改和删除) | Bearer |
+| GET | `/api/v1/account-adv-reports` | [广告报表列表](#广告报表) | Bearer |
+| GET | `/api/v1/account-adv-reports/export` | [导出广告报表 Excel](#导出广告报表) | Bearer |
 | GET | `/api/v1/account-insights` | [账户报表](#账户报表) | Bearer |
+| GET | `/api/v1/account-insights/export` | [导出账户报表](#导出账户报表) | Bearer |
 | GET | `/api/v1/account-insights/{id}` | [账户报表详情](#账户报表详情) | Bearer |
 | GET | `/api/v1/proxies` | [列出代理](#列出代理) | Bearer |
 | POST | `/api/v1/proxies` | [添加代理](#添加代理) | Bearer |
@@ -120,6 +123,37 @@ curl -sS -X PATCH "$API/account-demands/$id" -H "$AUTH" \
 curl -sS -X DELETE "$API/account-demands/$id" -H "$AUTH"
 ```
 
+## 广告报表
+
+`GET /api/v1/account-adv-reports` 按记录 ID 倒序返回广告系列的花费、展示、点击、购物和注册等指标。列表和导出支持相同的可选筛选条件，多个条件同时生效。筛选值留空时忽略该条件。
+
+| 参数 | 筛选规则 |
+| --- | --- |
+| `code` | 账户编号，精确匹配，最多 100 个字符，保留前导零 |
+| `campaign_id` | 广告系列 ID，精确匹配，最多 100 个字符 |
+| `start_at` | 记录开始日期大于等于该日期，格式为 `YYYY-MM-DD` |
+| `end_at` | 记录结束日期小于等于该日期，格式为 `YYYY-MM-DD` |
+
+默认返回分页对象，`page` 从 1 开始，`page_size` 默认 20，最大 100。也可以用 `before_id` 和 `limit` 获取数组，分页规则同[账户报表](#账户报表)。重复参数、未知参数、无效日期及开始日期晚于结束日期均返回 400。
+
+```sh
+curl -fsS "$API/account-adv-reports?code=001&page=1&page_size=20" -H "$AUTH"
+curl -fsS "$API/account-adv-reports?campaign_id=002&before_id=101&limit=10" -H "$AUTH"
+```
+
+[报表字段](../internal/model/account_adv_report.go)中，`spend` 为原始花费，`dollar` 为换算后花费。金额和投放指标使用字符串，数据库空值返回 `null`。开始和结束日期仅包含年月日，创建和更新时间为 RFC 3339 时间戳。
+
+## 导出广告报表
+
+`GET /api/v1/account-adv-reports/export` 按 ID 倒序导出全部匹配记录，不接受分页参数。返回 `account-adv-reports.xlsx`，工作表“广告报表”包含列表的全部 20 列。空值留白，无记录时只返回表头。单表最多容纳 1,048,575 条数据。
+
+```sh
+curl -fsS "$API/account-adv-reports/export?code=001&start_at=2026-01-01&end_at=2026-01-31" \
+  -H "$AUTH" -o account-adv-reports.xlsx
+```
+
+两个接口都需要管理令牌和 MySQL 读取权限。MySQL 未启用时返回 503，查询或导出失败时返回 500，错误响应为 JSON。
+
 ## 账户报表
 
 `GET /api/v1/account-insights` 按记录 ID 倒序返回。**新接入建议使用 `page` 和 `page_size`**。每个参数最多传一次，不支持未知参数。
@@ -187,6 +221,18 @@ curl -sS "$API/account-insights?code=001&limit=20&before_id=101" -H "$AUTH"
   "trace_id": "11112222333344445555666677778888"
 }
 ```
+
+## 导出账户报表
+
+`GET /api/v1/account-insights/export` 返回 Excel 文件 `account-insights.xlsx`。仅接受可选参数 `code`，保留前导零，最多 100 个字符。省略或留空时导出所有账户。重复参数、分页参数和未知参数返回 400。
+
+```sh
+curl -fsS "$API/account-insights/export?code=001" -H "$AUTH" -o account-insights.xlsx
+```
+
+接口按记录 ID 倒序分批查询全部匹配记录。工作表“账户报表”依次包含记录 ID、账户名称、账户编号、花费、开始时间和结束时间。所有列按文本写入，花费保留数据库小数精度，时间使用带时区的 RFC 3339 格式，空时间留白。无匹配记录时仅返回表头。
+
+成功时响应为 XLSX 文件，出错时仍返回 JSON。MySQL 未启用时返回 503，查询或生成文件失败时返回 500。单张工作表最多容纳 1,048,575 条数据，超过时会报错，可按账户分别导出。
 
 ## 账户报表详情
 

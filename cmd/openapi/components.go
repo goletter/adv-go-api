@@ -159,6 +159,14 @@ func prepareOperation(op *spec.Operation, method string, admin bool, c *spec.Com
 			responses[code] = spec.NewResponseRef(spec.NewRef("#/components/responses/Error" + code))
 			continue
 		}
+		// Swaggo 的文件响应沿用 Swagger 2.0 类型，转换为 OpenAPI 二进制格式。
+		for _, media := range r.Spec.Spec.Content {
+			schema := media.Spec.Schema
+			if schema != nil && schema.Spec != nil && schema.Spec.Type != nil && slices.Equal(*schema.Spec.Type, []string{"file"}) {
+				media.Spec.Schema = swag.PrimitiveSchemaV3("string")
+				media.Spec.Schema.Spec.Format = "binary"
+			}
+		}
 		h := headers(admin)
 		maps.Copy(h, r.Spec.Spec.Headers)
 		r.Spec.Spec.Headers = h

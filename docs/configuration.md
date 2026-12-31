@@ -65,7 +65,7 @@ go run main.go -env test -config config.local.yaml
 | `server.trusted_proxy_hops` | `-trusted-proxy-hops` | `0` | 访问日志信任的反向代理跳数，不能为负数，见[可信代理](#可信代理) |
 | `server.read_header_timeout` | — | `5s` | 读取请求头 |
 | `server.read_timeout` | — | `10s` | 读取完整请求，包含请求体 |
-| `server.write_timeout` | — | `30s` | 写入响应 |
+| `server.write_timeout` | — | `30s` | 普通请求的响应写入时限。广告报表和账户报表的 Excel 导出使用单独的 6 分钟写入时限，查询和逐行处理限时 5 分钟 |
 | `server.idle_timeout` | — | `60s` | 等待同一连接的下一个请求 |
 | `server.max_header_bytes` | — | `1048576` | 请求头上限，单位为字节 |
 | `server.shutdown_timeout` | `-shutdown-timeout` | `10s` | HTTP 关闭与追踪刷新各使用一次 |
@@ -78,6 +78,44 @@ go run main.go -env test -config config.local.yaml
 默认忽略转发头，`client_ip` 取自直接连接。只有 API 无法被客户端绕过代理直接访问，且所有入口都经过固定数量的可信代理时，才将 `server.trusted_proxy_hops` 设为对应跳数。代理需正确维护 [X-Forwarded-For](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-Forwarded-For#trusted_proxy_count) 和 X-Forwarded-Proto。
 
 例如配置为 `1` 时，日志从 X-Forwarded-For 最右侧取一个 IP。配置为 `2` 时，取倒数第二个 IP。所需地址缺失或格式无效时，回退到直连 IP 和连接协议。地址有效时，单个值为 `http` 或 `https` 的 X-Forwarded-Proto 可覆盖日志的 `scheme`。此设置只影响日志，不参与鉴权。
+
+## RabbitMQ
+
+启用后，API 启动时建立 AMQP 0-9-1 连接。连接、认证或虚拟主机授权失败时启动失败。客户端启用心跳和自动恢复，运行期间断开后默认最多重试 5 次。服务退出时关闭共享连接。现有 HTTP 接口和 `/healthz` 不依赖队列，也不会自动声明业务队列。
+
+| YAML | 参数或环境变量 | 内置默认值 |
+| --- | --- | --- |
+| `rabbitmq.enabled` | `-rabbitmq-enabled` / `ADV_RABBITMQ_ENABLED` | `false` |
+| `rabbitmq.host` | `ADV_RABBITMQ_HOST` | `127.0.0.1` |
+| `rabbitmq.port` | `ADV_RABBITMQ_PORT` | `5672` |
+| `rabbitmq.username` | `ADV_RABBITMQ_USERNAME` | `adv` |
+| `rabbitmq.password` | `ADV_RABBITMQ_PASSWORD` | 空，启用时必填 |
+| `rabbitmq.vhost` | `ADV_RABBITMQ_VHOST` | `/` |
+| `rabbitmq.tls` | `ADV_RABBITMQ_TLS` | `false` |
+| `rabbitmq.connect_timeout` | `ADV_RABBITMQ_CONNECT_TIMEOUT` | `5s` |
+
+虚拟主机填原始名称，无需 URL 编码。启用 TLS 时按服务端实际监听端口设置 `port`，通常为 `5671`。客户端使用系统信任库校验证书。用户名和密码建议通过环境变量提供。
+
+在本机已有 RabbitMQ 且已设置 `ADV_RABBITMQ_USERNAME` 和 `ADV_RABBITMQ_PASSWORD` 时，可以跳过仓库配置单独验证连接。
+
+```sh
+go run main.go -config= -rabbitmq-enabled -log-dir=
+```
+
+## Redis
+
+本地默认关闭。可用 `go run main.go -config= -redis-enabled` 连接本机 Redis。启用后启动时执行一次 `PING`，连接或认证失败会终止启动。服务退出时关闭连接池。`/healthz` 不检查 Redis，代理池仍保存在进程内。
+
+| YAML | 参数 / 环境变量 | 内置默认值 |
+| --- | --- | --- |
+| `redis.enabled` | `-redis-enabled` / `ADV_REDIS_ENABLED` | `false` |
+| `redis.host` | `ADV_REDIS_HOST` | `127.0.0.1` |
+| `redis.port` | `ADV_REDIS_PORT` | `6379` |
+| `redis.username` | `ADV_REDIS_USERNAME` | 空 |
+| `redis.password` | `ADV_REDIS_PASSWORD` | 空 |
+| `redis.db` | `ADV_REDIS_DB` | `0` |
+| `redis.tls` | — | `false` |
+| `redis.connect_timeout` | — | `5s` |
 
 ## MySQL
 
@@ -113,6 +151,8 @@ FROM account_insights
 ORDER BY id DESC
 LIMIT 1;
 ```
+
+[广告报表](api.md#广告报表)列表和导出需要对 `account_adv_reports` 表的 SELECT 权限。请核对[字段定义](../internal/model/account_adv_report.go)，其中 `id` 为无符号主键，`start_at` 和 `end_at` 为 DATE，`spend` 和 `dollar` 为 DECIMAL(10,2)。
 
 [账户需求](api.md#账户需求)使用已有的 InnoDB 表 `account_demands`，字段见[数据模型](../internal/model/account_demand.go)。需要 `id` 自增主键、`order_no` 唯一索引以及[接口说明](api.md#新增账户需求)中的列默认值。列表和详情需要 SELECT 权限，新增、修改和删除还分别需要 INSERT、UPDATE 和 DELETE 权限。新增和修改会在同一事务中回读保存结果。
 

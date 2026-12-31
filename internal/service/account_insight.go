@@ -61,3 +61,13 @@ func (s *AccountInsightService) ListPage(ctx context.Context, q AccountInsightQu
 	}
 	return pagination.Fetch(ctx, s.repo, q)
 }
+
+// ForEach 按 ID 倒序分批读取，避免导出时加载全部报表或重复统计总数。
+func (s *AccountInsightService) ForEach(ctx context.Context, code string, visit func(model.AccountInsight) error) error {
+	if s.repo == nil {
+		return ErrDatabaseDisabled
+	}
+	return walkReport(ctx, func(before uint64, limit int) ([]model.AccountInsight, error) {
+		return s.repo.List(ctx, model.AccountInsightFilter{Code: code, BeforeID: before}, 0, limit)
+	}, func(row model.AccountInsight) uint64 { return row.ID }, visit)
+}

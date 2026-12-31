@@ -14,6 +14,8 @@ type Config struct {
 	Server   ServerConfig
 	Auth     AuthConfig
 	MySQL    MySQLConfig
+	Redis    RedisConfig
+	RabbitMQ RabbitMQConfig
 	Proxy    ProxyConfig
 	Outbound OutboundConfig
 	Log      logging.Config
@@ -39,6 +41,8 @@ func defaults() Config {
 		Env:      "dev",
 		Server:   defaultServer(),
 		MySQL:    defaultMySQL(),
+		Redis:    defaultRedis(),
+		RabbitMQ: defaultRabbitMQ(),
 		Proxy:    ProxyConfig{FailureThreshold: 3, Cooldown: 30 * time.Second},
 		Outbound: OutboundConfig{RequestTimeout: 15 * time.Second},
 		Log:      logging.Config{Level: "info", Format: "json", Dir: "logs"},
@@ -65,6 +69,12 @@ func Load(args []string, getenv func(string) string, output io.Writer) (Config, 
 
 	overrideEnv(&cfg.Auth.AdminToken, getenv("ADV_ADMIN_TOKEN"))
 	if err := cfg.MySQL.applyEnv(getenv); err != nil {
+		return cfg, err
+	}
+	if err := cfg.Redis.applyEnv(getenv); err != nil {
+		return cfg, err
+	}
+	if err := cfg.RabbitMQ.applyEnv(getenv); err != nil {
 		return cfg, err
 	}
 	overrideEnv(&cfg.Trace.Endpoint, getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"))
