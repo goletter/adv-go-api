@@ -1,6 +1,6 @@
 # HTTP 接口
 
-[文档首页](README.md) · [OpenAPI 3.0](openapi.yaml) · [运行与排障](operations.md)
+[文档首页](README.md) · [OpenAPI 3.1](openapi.yaml) · [运行与排障](operations.md)
 
 | 方法 | 路径 | 用途 | 鉴权 |
 | --- | --- | --- | --- |

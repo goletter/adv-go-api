@@ -10,10 +10,12 @@ import (
 
 const maxProxyBody = 16 << 10
 
+type ProxyInput struct {
+	URL string `json:"url" format:"uri" example:"http://127.0.0.1:7890"` // 支持 http、https、socks5、socks5h。不接受查询参数、片段及根路径以外的路径。
+}
+
 func ParseProxyURL(w http.ResponseWriter, r *http.Request) (string, error) {
-	var body struct {
-		URL string `json:"url"`
-	}
+	var body ProxyInput
 	r.Body = http.MaxBytesReader(w, r.Body, maxProxyBody)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()

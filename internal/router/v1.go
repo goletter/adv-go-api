@@ -2,7 +2,7 @@ package router
 
 import "net/http"
 
-func registerV1(api *http.ServeMux, h Handlers) {
+func registerV1(api routeMux, h Handlers) {
 	registerResource(api, "/api/v1/account-demands", map[string]http.HandlerFunc{
 		http.MethodGet:  h.AccountDemands.List,
 		http.MethodPost: h.AccountDemands.Create,

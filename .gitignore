@@ -9,3 +9,4 @@ config.*.yaml
 config.*.yml
 test.go
 /logs
+/docs/openapi.json

@@ -30,6 +30,8 @@ curl -i http://127.0.0.1:8080/healthz
 
 ## 接口
 
+运行 `go run ./cmd/openapi`，Swaggo 会从 Go 注释和结构体生成 OpenAPI 3.1 文档。详见[导入 Apifox](docs/README.md#导入-apifox)。
+
 管理接口要求 `Authorization: Bearer <令牌>`。启动时未设置管理令牌会返回 503。健康检查无需令牌，不检测数据库或代理状态。
 
 | 方法 | 路径 | 说明 |

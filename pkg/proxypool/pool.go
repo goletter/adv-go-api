@@ -118,11 +118,11 @@ func (p *Pool) Remove(address string) bool {
 
 // Status is a point-in-time snapshot. URL excludes all proxy credentials.
 type Status struct {
-	ID            uint64    `json:"id"`
-	URL           string    `json:"url"`
-	Failures      int       `json:"failures"`
-	Available     bool      `json:"available"`
-	CooldownUntil time.Time `json:"cooldown_until,omitzero"`
+	ID            uint64    `json:"id" minimum:"1" format:"uint64" example:"1"`
+	URL           string    `json:"url" format:"uri" example:"http://127.0.0.1:7890"`
+	Failures      int       `json:"failures" minimum:"0" example:"0"`
+	Available     bool      `json:"available" example:"true"`                                       // 表示当前是否允许参与轮询。
+	CooldownUntil time.Time `json:"cooldown_until,omitzero" format:"date-time" validate:"optional"` // 仅在冷却期间返回。
 }
 
 // List returns independent snapshots in rotation order, starting at the first

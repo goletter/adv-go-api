@@ -1,676 +1,1162 @@
-openapi: 3.0.3
-info:
-  title: adv-api
-  version: v1
-  description: 账户需求管理、账户报表查询、内存代理管理和公开健康检查。管理接口需提供 Bearer 令牌。
-servers:
-  - url: http://127.0.0.1:8080
-    description: 本机默认地址
-security:
-  - adminToken: []
-tags:
-  - name: 系统
-  - name: 账户需求
-  - name: 账户报表
-  - name: 代理管理
-paths:
-  /healthz:
-    get:
-      tags: [系统]
-      operationId: getHealth
-      summary: 检查 HTTP 服务
-      description: 不查询数据库，不检查代理端点。
-      security: []
-      responses:
-        '200':
-          description: 服务可响应
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestID'
-            X-Trace-ID:
-              $ref: '#/components/headers/TraceID'
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/Success'
-                  - type: object
-                    required: [data]
-                    properties:
-                      data:
-                        type: object
-                        required: [status]
-                        properties:
-                          status: {type: string, enum: [ok]}
-  /api/v1/account-demands:
-    get:
-      tags: [账户需求]
-      operationId: listAccountDemands
-      summary: 账户需求分页列表
-      description: 按 ID 倒序，支持组合精确筛选。字符串为空时忽略，参数不能重复。
-      parameters:
-        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
-        - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
-        - {name: order_no, in: query, schema: {type: string, maxLength: 100}}
-        - {name: code, in: query, schema: {type: string, maxLength: 100}}
-        - {name: batch_id, in: query, schema: {type: string, maxLength: 100}}
-        - {name: user_id, in: query, schema: {type: string, maxLength: 100}}
-        - {name: biz_id, in: query, schema: {type: string, maxLength: 100}}
-        - {name: transaction_id, in: query, schema: {type: string, maxLength: 100}}
-        - name: type
-          in: query
-          schema:
-            $ref: '#/components/schemas/DemandType'
-        - name: status
-          in: query
-          schema:
-            $ref: '#/components/schemas/DemandStatus'
-      responses:
-        '200':
-          description: 分页列表，无记录时 list 为空数组。
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestID'
-            X-Trace-ID:
-              $ref: '#/components/headers/TraceID'
-            Cache-Control:
-              $ref: '#/components/headers/NoStore'
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/Success'
-                  - type: object
-                    required: [data]
-                    properties:
-                      data:
-                        $ref: '#/components/schemas/AccountDemandPage'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-    post:
-      tags: [账户需求]
-      operationId: createAccountDemand
-      summary: 新增账户需求
-      description: 写入需求表，接口本身不调用广告平台。请求体最大 16 KiB。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              allOf:
-                - $ref: '#/components/schemas/AccountDemandWrite'
-                - type: object
-                  required: [order_no, code, type]
-            example: {order_no: DEMO-001, code: '001', type: 2, money: 1200}
-      responses:
-        '200':
-          $ref: '#/components/responses/AccountDemandSaved'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-  /api/v1/account-demands/{id}:
-    parameters:
-      - name: id
-        in: path
-        required: true
-        description: 账户需求记录 ID。
-        schema: {type: integer, minimum: 1, maximum: 18446744073709551615, example: 42}
-    get:
-      tags: [账户需求]
-      operationId: getAccountDemand
-      summary: 按 ID 查看账户需求详情
-      responses:
-        '200':
-          $ref: '#/components/responses/AccountDemandSaved'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-    put:
-      tags: [账户需求]
-      operationId: updateAccountDemand
-      summary: 修改指定字段，未传入的字段保持原值
-      requestBody:
-        $ref: '#/components/requestBodies/AccountDemandUpdate'
-      responses:
-        '200':
-          $ref: '#/components/responses/AccountDemandSaved'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-    patch:
-      tags: [账户需求]
-      operationId: patchAccountDemand
-      summary: 修改指定字段，未传入的字段保持原值
-      requestBody:
-        $ref: '#/components/requestBodies/AccountDemandUpdate'
-      responses:
-        '200':
-          $ref: '#/components/responses/AccountDemandSaved'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-    delete:
-      tags: [账户需求]
-      operationId: deleteAccountDemand
-      summary: 按 ID 永久删除一条账户需求
-      responses:
-        '200':
-          $ref: '#/components/responses/Changed'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-  /api/v1/account-insights:
-    get:
-      tags: [账户报表]
-      operationId: listAccountInsights
-      summary: 按记录 ID 倒序查询账户报表
-      description: |
-        默认按页码返回对象。仅使用 limit 或 before_id 进行分页时返回数组。
-        page 与 limit 同传时仍返回对象。每个参数最多出现一次，不接受未知参数。
-      parameters:
-        - name: code
-          in: query
-          description: 保留前导零，省略或为空时查询所有账户。
-          schema: {type: string, maxLength: 100, example: '001'}
-        - name: page
-          in: query
-          description: 页码模式从第 1 页开始。不能与 before_id 同传。
-          schema: {type: integer, minimum: 1}
-        - name: page_size
-          in: query
-          description: 页码模式每页条数，默认 20。不能与 limit 或 before_id 同传。
-          schema: {type: integer, minimum: 1, maximum: 100}
-        - name: before_id
-          in: query
-          description: 游标上界，不包含该记录。0 表示从最新记录开始，不能与 page 或 page_size 同传。
-          schema: {type: integer, minimum: 0, maximum: 18446744073709551615}
-        - name: limit
-          in: query
-          description: 游标模式每次返回的最大条数，默认 20。与 page 同传时作为每页条数。
-          schema: {type: integer, minimum: 1, maximum: 100}
-      responses:
-        '200':
-          description: 页码模式返回分页对象，游标模式返回记录数组。
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestID'
-            X-Trace-ID:
-              $ref: '#/components/headers/TraceID'
-            Cache-Control:
-              $ref: '#/components/headers/NoStore'
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/Success'
-                  - type: object
-                    required: [data]
-                    properties:
-                      data:
-                        oneOf:
-                          - $ref: '#/components/schemas/AccountPage'
-                          - $ref: '#/components/schemas/AccountList'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-  /api/v1/account-insights/{id}:
-    get:
-      tags: [账户报表]
-      operationId: getAccountInsight
-      summary: 查询单条账户报表详情
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: 账户报表列表返回的记录 ID。
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 18446744073709551615
-            example: 100
-      responses:
-        '200':
-          description: 返回该 ID 对应的单条报表记录。
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestID'
-            X-Trace-ID:
-              $ref: '#/components/headers/TraceID'
-            Cache-Control:
-              $ref: '#/components/headers/NoStore'
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/Success'
-                  - type: object
-                    required: [data]
-                    properties:
-                      data:
-                        $ref: '#/components/schemas/AccountInsight'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-  /api/v1/proxies:
-    get:
-      tags: [代理管理]
-      operationId: listProxies
-      summary: 列出当前进程的代理和冷却状态
-      responses:
-        '200':
-          description: 地址不含用户名和密码，空池返回空数组。
-          headers:
-            X-Request-ID:
-              $ref: '#/components/headers/RequestID'
-            X-Trace-ID:
-              $ref: '#/components/headers/TraceID'
-            Cache-Control:
-              $ref: '#/components/headers/NoStore'
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/Success'
-                  - type: object
-                    required: [data]
-                    properties:
-                      data:
-                        type: array
-                        items:
-                          $ref: '#/components/schemas/Proxy'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-    post:
-      tags: [代理管理]
-      operationId: addProxy
-      summary: 添加代理
-      description: 请求体最大 16 KiB。重复添加同一地址时保留原有 ID 和健康状态。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [url]
-              additionalProperties: false
-              properties:
-                url:
-                  type: string
-                  format: uri
-                  description: 支持 http、https、socks5、socks5h。不接受查询参数、片段及根路径以外的路径。
-                  example: http://127.0.0.1:7890
-      responses:
-        '200':
-          $ref: '#/components/responses/Changed'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-  /api/v1/proxies/{id}:
-    delete:
-      tags: [代理管理]
-      operationId: removeProxy
-      summary: 按 ID 删除当前进程中的代理
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: 从当前进程的代理列表获取，重启后需重新查询。
-          schema:
-            $ref: '#/components/schemas/ProxyID'
-      responses:
-        '200':
-          $ref: '#/components/responses/Changed'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/ServerError'
-        '503':
-          $ref: '#/components/responses/Unavailable'
+# 由 go run ./cmd/openapi 生成，请修改 Go 注释或结构体。
 components:
-  requestBodies:
-    AccountDemandUpdate:
-      required: true
-      description: 只更新指定字段，至少传入一项。请求体最大 16 KiB。
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/AccountDemandWrite'
-          example: {remark: 核对完成, retry_count: 0}
-  securitySchemes:
-    adminToken:
-      type: http
-      scheme: bearer
-      description: 使用服务启动时配置的管理令牌。
   headers:
+    NoStore:
+      description: 禁止缓存
+      example: no-store
+      schema:
+        enum:
+        - no-store
+        type: string
     RequestID:
       description: 服务进程内分配的请求 ID
-      schema: {type: string, example: '1'}
+      example: "1"
+      schema:
+        type: string
     TraceID:
       description: 关闭追踪时省略
-      schema: {type: string, pattern: '^[0-9a-f]{32}$'}
-    NoStore:
-      schema: {type: string, enum: [no-store]}
+      example: "11112222333344445555666677778888"
+      schema:
+        pattern: ^[0-9a-f]{32}$
+        type: string
   responses:
-    AccountDemandSaved:
-      description: 返回账户需求记录。
-      headers:
-        X-Request-ID:
-          $ref: '#/components/headers/RequestID'
-        X-Trace-ID:
-          $ref: '#/components/headers/TraceID'
-        Cache-Control:
-          $ref: '#/components/headers/NoStore'
+    Error400:
       content:
         application/json:
           schema:
-            allOf:
-              - $ref: '#/components/schemas/Success'
-              - type: object
-                required: [data]
-                properties:
-                  data:
-                    $ref: '#/components/schemas/AccountDemand'
-    Conflict:
-      description: 需求单号已存在。
-      headers:
-        X-Request-ID:
-          $ref: '#/components/headers/RequestID'
-        X-Trace-ID:
-          $ref: '#/components/headers/TraceID'
-        Cache-Control:
-          $ref: '#/components/headers/NoStore'
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-    Changed:
-      description: 操作成功，data 为 null。
-      headers:
-        X-Request-ID:
-          $ref: '#/components/headers/RequestID'
-        X-Trace-ID:
-          $ref: '#/components/headers/TraceID'
-        Cache-Control:
-          $ref: '#/components/headers/NoStore'
-      content:
-        application/json:
-          schema:
-            allOf:
-              - $ref: '#/components/schemas/Success'
-              - type: object
-                required: [data]
-                properties:
-                  data:
-                    $ref: '#/components/schemas/NullData'
-    BadRequest:
+            $ref: "#/components/schemas/response.Error"
       description: 参数或请求体无效
       headers:
-        X-Request-ID:
-          $ref: '#/components/headers/RequestID'
-        X-Trace-ID:
-          $ref: '#/components/headers/TraceID'
         Cache-Control:
-          $ref: '#/components/headers/NoStore'
+          $ref: "#/components/headers/NoStore"
+        X-Request-ID:
+          $ref: "#/components/headers/RequestID"
+        X-Trace-ID:
+          $ref: "#/components/headers/TraceID"
+    Error401:
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
-    Unauthorized:
+            $ref: "#/components/schemas/response.Error"
       description: 管理令牌无效
       headers:
-        X-Request-ID:
-          $ref: '#/components/headers/RequestID'
-        X-Trace-ID:
-          $ref: '#/components/headers/TraceID'
         Cache-Control:
-          $ref: '#/components/headers/NoStore'
+          $ref: "#/components/headers/NoStore"
         WWW-Authenticate:
-          schema: {type: string, example: Bearer}
-      content:
-        application/json:
+          description: 认证方式
+          example: Bearer
           schema:
-            $ref: '#/components/schemas/Error'
-    NotFound:
-      description: 请求的账户需求、报表记录或代理不存在
-      headers:
+            type: string
         X-Request-ID:
-          $ref: '#/components/headers/RequestID'
+          $ref: "#/components/headers/RequestID"
         X-Trace-ID:
-          $ref: '#/components/headers/TraceID'
-        Cache-Control:
-          $ref: '#/components/headers/NoStore'
+          $ref: "#/components/headers/TraceID"
+    Error404:
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
-    ServerError:
+            $ref: "#/components/schemas/response.Error"
+      description: 请求的记录或代理不存在
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+        X-Request-ID:
+          $ref: "#/components/headers/RequestID"
+        X-Trace-ID:
+          $ref: "#/components/headers/TraceID"
+    Error409:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/response.Error"
+      description: 需求单号已存在
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+        X-Request-ID:
+          $ref: "#/components/headers/RequestID"
+        X-Trace-ID:
+          $ref: "#/components/headers/TraceID"
+    Error500:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/response.Error"
       description: 服务内部错误
       headers:
-        X-Request-ID:
-          $ref: '#/components/headers/RequestID'
-        X-Trace-ID:
-          $ref: '#/components/headers/TraceID'
         Cache-Control:
-          $ref: '#/components/headers/NoStore'
+          $ref: "#/components/headers/NoStore"
+        X-Request-ID:
+          $ref: "#/components/headers/RequestID"
+        X-Trace-ID:
+          $ref: "#/components/headers/TraceID"
+    Error503:
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
-    Unavailable:
-      description: 尚未配置管理令牌，或账户需求和报表依赖的 MySQL 未启用
+            $ref: "#/components/schemas/response.Error"
+      description: 尚未配置管理令牌，或接口依赖的 MySQL 未启用
       headers:
-        X-Request-ID:
-          $ref: '#/components/headers/RequestID'
-        X-Trace-ID:
-          $ref: '#/components/headers/TraceID'
         Cache-Control:
-          $ref: '#/components/headers/NoStore'
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
+          $ref: "#/components/headers/NoStore"
+        X-Request-ID:
+          $ref: "#/components/headers/RequestID"
+        X-Trace-ID:
+          $ref: "#/components/headers/TraceID"
   schemas:
-    TraceID:
-      type: string
-      description: 与 X-Trace-ID 一致，关闭追踪时为空字符串。
-      pattern: '^([0-9a-f]{32})?$'
-      example: '11112222333344445555666677778888'
-    NullData:
-      type: string
-      nullable: true
-      enum: [null]
-    Success:
-      type: object
-      required: [code, message, trace_id]
+    AccountDemandWrite:
+      additionalProperties: false
+      minProperties: 1
       properties:
-        code: {type: integer, enum: [200]}
-        message: {type: string, enum: ['']}
-        trace_id:
-          $ref: '#/components/schemas/TraceID'
-    Error:
+        batch_id:
+          description: 批次编号
+          example: "0"
+          maxLength: 100
+          type: string
+        biz_id:
+          description: 发送方单号
+          maxLength: 100
+          type:
+          - string
+          - "null"
+        code:
+          description: 账户 ID，保留前导零。
+          example: "001"
+          maxLength: 100
+          minLength: 1
+          type: string
+        money:
+          description: 沿用数据库整数单位
+          example: 1200
+          format: int64
+          type: integer
+        order_no:
+          description: 唯一需求单号
+          example: DEMO-001
+          maxLength: 100
+          minLength: 1
+          type: string
+        remark:
+          description: 备注
+          maxLength: 500
+          type:
+          - string
+          - "null"
+        retry_count:
+          description: 重试次数
+          maximum: 127
+          minimum: 0
+          type: integer
+        status:
+          description: 0 待处理、1 处理中、2 成功、3 失败。
+          enum:
+          - 0
+          - 1
+          - 2
+          - 3
+          type: integer
+        step:
+          description: 处理步骤
+          maximum: 127
+          minimum: 0
+          type: integer
+        transaction_id:
+          description: 第三方单号
+          maxLength: 100
+          type:
+          - string
+          - "null"
+        type:
+          description: 2 充值、3 减款、4 清零、6 绑定、7 解绑。
+          enum:
+          - 2
+          - 3
+          - 4
+          - 6
+          - 7
+          example: 2
+          type: integer
+        user_id:
+          description: FB 个号 ID
+          maxLength: 100
+          type:
+          - string
+          - "null"
       type: object
-      required: [code, data, message, trace_id]
+    handler.HealthStatus:
+      properties:
+        status:
+          enum:
+          - ok
+          example: ok
+          type: string
+      required:
+      - status
+      type: object
+    model.AccountDemand:
+      properties:
+        batch_id:
+          description: 批次编号
+          example: "0"
+          maxLength: 100
+          type: string
+        biz_id:
+          description: 发送方单号
+          maxLength: 100
+          type:
+          - string
+          - "null"
+        code:
+          description: 账户 ID，保留前导零。
+          example: "001"
+          maxLength: 100
+          minLength: 1
+          type: string
+        created_at:
+          format: date-time
+          readOnly: true
+          type:
+          - string
+          - "null"
+        id:
+          example: 42
+          format: uint64
+          maximum: 18446744073709551615
+          minimum: 1
+          readOnly: true
+          type: integer
+        money:
+          description: 沿用数据库整数单位
+          example: 1200
+          format: int64
+          type: integer
+        order_no:
+          description: 唯一需求单号
+          example: DEMO-001
+          maxLength: 100
+          minLength: 1
+          type: string
+        remark:
+          description: 备注
+          maxLength: 500
+          type:
+          - string
+          - "null"
+        retry_count:
+          description: 重试次数
+          maximum: 127
+          minimum: 0
+          type: integer
+        status:
+          description: 0 待处理、1 处理中、2 成功、3 失败。
+          enum:
+          - 0
+          - 1
+          - 2
+          - 3
+          type: integer
+        step:
+          description: 处理步骤
+          maximum: 127
+          minimum: 0
+          type: integer
+        transaction_id:
+          description: 第三方单号
+          maxLength: 100
+          type:
+          - string
+          - "null"
+        type:
+          description: 2 充值、3 减款、4 清零、6 绑定、7 解绑。
+          enum:
+          - 2
+          - 3
+          - 4
+          - 6
+          - 7
+          example: 2
+          type: integer
+        updated_at:
+          format: date-time
+          readOnly: true
+          type:
+          - string
+          - "null"
+        user_id:
+          description: FB 个号 ID
+          maxLength: 100
+          type:
+          - string
+          - "null"
+      required:
+      - batch_id
+      - biz_id
+      - code
+      - created_at
+      - id
+      - money
+      - order_no
+      - remark
+      - retry_count
+      - status
+      - step
+      - transaction_id
+      - type
+      - updated_at
+      - user_id
+      type: object
+    model.AccountInsight:
       properties:
         code:
+          example: "001"
+          type: string
+        end_at:
+          format: date-time
+          type:
+          - string
+          - "null"
+        id:
+          example: 100
+          format: uint64
+          maximum: 18446744073709551615
+          minimum: 0
           type: integer
-          enum: [400, 401, 404, 405, 409, 500, 503]
-          description: 与 HTTP 状态码一致
-        data:
-          $ref: '#/components/schemas/NullData'
-        message: {type: string, example: 'page 必须是正整数'}
-        trace_id:
-          $ref: '#/components/schemas/TraceID'
-    DemandType:
-      type: integer
-      enum: [2, 3, 4, 6, 7]
-      description: 2 充值、3 减款、4 清零、6 绑定、7 解绑。
-    DemandStatus:
-      type: integer
-      enum: [0, 1, 2, 3]
-      description: 0 待处理、1 处理中、2 成功、3 失败。
-    AccountDemandWrite:
+        name:
+          example: 示例账户
+          type: string
+        spend:
+          description: 保留 DECIMAL(8,2) 的精度
+          example: "12.30"
+          type: string
+        start_at:
+          format: date-time
+          type:
+          - string
+          - "null"
+      required:
+      - code
+      - end_at
+      - id
+      - name
+      - spend
+      - start_at
       type: object
-      minProperties: 1
+    proxypool.Status:
+      properties:
+        available:
+          description: 表示当前是否允许参与轮询。
+          example: true
+          type: boolean
+        cooldown_until:
+          description: 仅在冷却期间返回。
+          format: date-time
+          type: string
+        failures:
+          example: 0
+          minimum: 0
+          type: integer
+        id:
+          example: 1
+          format: uint64
+          maximum: 18446744073709551615
+          minimum: 1
+          type: integer
+        url:
+          example: http://127.0.0.1:7890
+          format: uri
+          type: string
+      required:
+      - available
+      - failures
+      - id
+      - url
+      type: object
+    request.ProxyInput:
       additionalProperties: false
       properties:
-        batch_id: {type: string, maxLength: 100, example: '0'}
-        order_no: {type: string, minLength: 1, maxLength: 100, example: DEMO-001}
-        code: {type: string, minLength: 1, maxLength: 100, example: '001'}
-        type:
-          $ref: '#/components/schemas/DemandType'
-        step: {type: integer, minimum: 0, maximum: 127}
-        money: {type: integer, format: int64, description: 沿用数据库整数单位, example: 1200}
-        user_id: {type: string, maxLength: 100, nullable: true}
-        biz_id: {type: string, maxLength: 100, nullable: true}
-        transaction_id: {type: string, maxLength: 100, nullable: true}
-        retry_count: {type: integer, minimum: 0, maximum: 127}
-        remark: {type: string, maxLength: 500, nullable: true}
-        status:
-          $ref: '#/components/schemas/DemandStatus'
-    AccountDemand:
-      type: object
-      required: [id, batch_id, order_no, code, type, step, money, user_id, biz_id, transaction_id, retry_count, remark, status, created_at, updated_at]
-      properties:
-        id: {type: integer, minimum: 1, maximum: 18446744073709551615, example: 42}
-        batch_id: {type: string, maxLength: 100, example: '0'}
-        order_no: {type: string, minLength: 1, maxLength: 100, example: DEMO-001}
-        code: {type: string, minLength: 1, maxLength: 100, example: '001'}
-        type:
-          $ref: '#/components/schemas/DemandType'
-        step: {type: integer, minimum: 0, maximum: 127}
-        money: {type: integer, format: int64, description: 沿用数据库整数单位, example: 1200}
-        user_id: {type: string, maxLength: 100, nullable: true}
-        biz_id: {type: string, maxLength: 100, nullable: true}
-        transaction_id: {type: string, maxLength: 100, nullable: true}
-        retry_count: {type: integer, minimum: 0, maximum: 127}
-        remark: {type: string, maxLength: 500, nullable: true}
-        status:
-          $ref: '#/components/schemas/DemandStatus'
-        created_at: {type: string, format: date-time, nullable: true}
-        updated_at: {type: string, format: date-time, nullable: true}
-    AccountDemandPage:
-      type: object
-      required: [list, page, page_size, total, total_pages]
-      properties:
-        list:
-          type: array
-          items:
-            $ref: '#/components/schemas/AccountDemand'
-        page: {type: integer, minimum: 1}
-        page_size: {type: integer, minimum: 1, maximum: 100}
-        total: {type: integer, format: int64, minimum: 0}
-        total_pages: {type: integer, format: int64, minimum: 0}
-    AccountInsight:
-      type: object
-      required: [id, name, code, spend, start_at, end_at]
-      properties:
-        id: {type: integer, minimum: 0, example: 100}
-        name: {type: string, example: 示例账户}
-        code: {type: string, example: '001'}
-        spend: {type: string, example: '12.30'}
-        start_at: {type: string, format: date-time, nullable: true}
-        end_at: {type: string, format: date-time, nullable: true}
-    AccountList:
-      type: array
-      items:
-        $ref: '#/components/schemas/AccountInsight'
-    AccountPage:
-      type: object
-      required: [list, page, page_size, total, total_pages]
-      properties:
-        list:
-          $ref: '#/components/schemas/AccountList'
-        page: {type: integer, minimum: 1}
-        page_size: {type: integer, minimum: 1, maximum: 100}
-        total: {type: integer, format: int64, minimum: 0}
-        total_pages: {type: integer, format: int64, minimum: 0}
-    ProxyID:
-      type: integer
-      minimum: 1
-      maximum: 18446744073709551615
-      example: 1
-    Proxy:
-      type: object
-      required: [id, url, failures, available]
-      properties:
-        id:
-          $ref: '#/components/schemas/ProxyID'
-        url: {type: string, format: uri, example: 'http://127.0.0.1:7890'}
-        failures: {type: integer, minimum: 0, example: 0}
-        available:
-          type: boolean
-          description: 表示当前是否允许参与轮询。
-        cooldown_until:
+        url:
+          description: 支持 http、https、socks5、socks5h。不接受查询参数、片段及根路径以外的路径。
+          example: http://127.0.0.1:7890
+          format: uri
           type: string
-          format: date-time
-          description: 仅在冷却期间返回此字段。
+      required:
+      - url
+      type: object
+    response.Body-array_model_AccountInsight:
+      allOf:
+      - $ref: "#/components/schemas/response.Success"
+      properties:
+        data:
+          items:
+            $ref: "#/components/schemas/model.AccountInsight"
+          type: array
+          uniqueItems: false
+      required:
+      - data
+      type: object
+    response.Body-array_proxypool_Status:
+      allOf:
+      - $ref: "#/components/schemas/response.Success"
+      properties:
+        data:
+          items:
+            $ref: "#/components/schemas/proxypool.Status"
+          type: array
+          uniqueItems: false
+      required:
+      - data
+      type: object
+    response.Body-handler_HealthStatus:
+      allOf:
+      - $ref: "#/components/schemas/response.Success"
+      properties:
+        data:
+          $ref: "#/components/schemas/handler.HealthStatus"
+      required:
+      - data
+      type: object
+    response.Body-model_AccountDemand:
+      allOf:
+      - $ref: "#/components/schemas/response.Success"
+      properties:
+        data:
+          $ref: "#/components/schemas/model.AccountDemand"
+      required:
+      - data
+      type: object
+    response.Body-model_AccountInsight:
+      allOf:
+      - $ref: "#/components/schemas/response.Success"
+      properties:
+        data:
+          $ref: "#/components/schemas/model.AccountInsight"
+      required:
+      - data
+      type: object
+    response.Body-service_AccountDemandPage:
+      allOf:
+      - $ref: "#/components/schemas/response.Success"
+      properties:
+        data:
+          $ref: "#/components/schemas/service.AccountDemandPage"
+      required:
+      - data
+      type: object
+    response.Body-service_AccountInsightPage:
+      allOf:
+      - $ref: "#/components/schemas/response.Success"
+      properties:
+        data:
+          $ref: "#/components/schemas/service.AccountInsightPage"
+      required:
+      - data
+      type: object
+    response.Empty:
+      allOf:
+      - $ref: "#/components/schemas/response.Success"
+      properties:
+        data:
+          type: "null"
+      required:
+      - data
+      type: object
+    response.Error:
+      properties:
+        code:
+          description: 与 HTTP 状态码一致
+          enum:
+          - 400
+          - 401
+          - 404
+          - 405
+          - 409
+          - 500
+          - 503
+          type: integer
+        data:
+          type: "null"
+        message:
+          example: page 必须是正整数
+          type: string
+        trace_id:
+          description: 与 X-Trace-ID 一致，关闭追踪时为空字符串。
+          example: "11112222333344445555666677778888"
+          pattern: ^([0-9a-f]{32})?$
+          type: string
+      required:
+      - code
+      - data
+      - message
+      - trace_id
+      type: object
+    response.Success:
+      properties:
+        code:
+          enum:
+          - 200
+          type: integer
+        message:
+          enum:
+          - ""
+          type: string
+        trace_id:
+          description: 与 X-Trace-ID 一致，关闭追踪时为空字符串。
+          example: "11112222333344445555666677778888"
+          pattern: ^([0-9a-f]{32})?$
+          type: string
+      required:
+      - code
+      - message
+      - trace_id
+      type: object
+    service.AccountDemandPage:
+      properties:
+        list:
+          items:
+            $ref: "#/components/schemas/model.AccountDemand"
+          type: array
+          uniqueItems: false
+        page:
+          example: 1
+          minimum: 1
+          type: integer
+        page_size:
+          example: 20
+          maximum: 100
+          minimum: 1
+          type: integer
+        total:
+          format: int64
+          minimum: 0
+          type: integer
+        total_pages:
+          format: int64
+          minimum: 0
+          type: integer
+      required:
+      - list
+      - page
+      - page_size
+      - total
+      - total_pages
+      type: object
+    service.AccountInsightPage:
+      properties:
+        list:
+          items:
+            $ref: "#/components/schemas/model.AccountInsight"
+          type: array
+          uniqueItems: false
+        page:
+          example: 1
+          minimum: 1
+          type: integer
+        page_size:
+          example: 20
+          maximum: 100
+          minimum: 1
+          type: integer
+        total:
+          format: int64
+          minimum: 0
+          type: integer
+        total_pages:
+          format: int64
+          minimum: 0
+          type: integer
+      required:
+      - list
+      - page
+      - page_size
+      - total
+      - total_pages
+      type: object
+  securitySchemes:
+    adminToken:
+      description: 使用服务启动时配置的管理令牌，Bearer Token 输入框只填令牌原值。
+      scheme: bearer
+      type: http
+info:
+  description: 账户需求管理、账户报表查询、内存代理管理和公开健康检查。管理接口需提供 Bearer 令牌。
+  title: adv-api
+  version: v1
+paths:
+  /api/v1/account-demands:
+    get:
+      description: 按 ID 倒序，支持组合精确筛选。字符串为空时忽略，参数不能重复。
+      operationId: listAccountDemands
+      parameters:
+      - description: 批次编号
+        in: query
+        name: batch_id
+        schema:
+          maxLength: 100
+          type: string
+      - description: 发送方单号
+        in: query
+        name: biz_id
+        schema:
+          maxLength: 100
+          type: string
+      - description: 账户 ID，保留前导零。
+        in: query
+        name: code
+        schema:
+          maxLength: 100
+          type: string
+      - description: 需求单号
+        in: query
+        name: order_no
+        schema:
+          maxLength: 100
+          type: string
+      - description: 页码
+        in: query
+        name: page
+        schema:
+          default: 1
+          minimum: 1
+          type: integer
+      - description: 每页条数
+        in: query
+        name: page_size
+        schema:
+          default: 20
+          maximum: 100
+          minimum: 1
+          type: integer
+      - description: 0 待处理、1 处理中、2 成功、3 失败。
+        in: query
+        name: status
+        schema:
+          enum:
+          - 0
+          - 1
+          - 2
+          - 3
+          type: integer
+      - description: 第三方单号
+        in: query
+        name: transaction_id
+        schema:
+          maxLength: 100
+          type: string
+      - description: 2 充值、3 减款、4 清零、6 绑定、7 解绑。
+        in: query
+        name: type
+        schema:
+          enum:
+          - 2
+          - 3
+          - 4
+          - 6
+          - 7
+          type: integer
+      - description: FB 个号 ID
+        in: query
+        name: user_id
+        schema:
+          maxLength: 100
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/response.Body-service_AccountDemandPage"
+          description: OK
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+            X-Trace-ID:
+              $ref: "#/components/headers/TraceID"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+      summary: 账户需求分页列表
+      tags:
+      - 账户需求
+    post:
+      description: 写入需求表，接口本身不调用广告平台。请求体最大 16 KiB。
+      operationId: createAccountDemand
+      requestBody:
+        content:
+          application/json:
+            example:
+              code: "001"
+              money: 1200
+              order_no: DEMO-001
+              type: 2
+            schema:
+              allOf:
+              - $ref: "#/components/schemas/AccountDemandWrite"
+              required:
+              - order_no
+              - code
+              - type
+        description: 新增需求，必须提供 order_no、code 和 type。
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/response.Body-model_AccountDemand"
+          description: OK
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+            X-Trace-ID:
+              $ref: "#/components/headers/TraceID"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+      summary: 新增账户需求
+      tags:
+      - 账户需求
+  /api/v1/account-demands/{id}:
+    delete:
+      operationId: deleteAccountDemand
+      parameters:
+      - description: 账户需求记录 ID。
+        example: 42
+        in: path
+        name: id
+        required: true
+        schema:
+          format: uint64
+          maximum: 18446744073709551615
+          minimum: 1
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/response.Empty"
+          description: OK
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+            X-Trace-ID:
+              $ref: "#/components/headers/TraceID"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+      summary: 按 ID 永久删除一条账户需求
+      tags:
+      - 账户需求
+    get:
+      operationId: getAccountDemand
+      parameters:
+      - description: 账户需求记录 ID。
+        example: 42
+        in: path
+        name: id
+        required: true
+        schema:
+          format: uint64
+          maximum: 18446744073709551615
+          minimum: 1
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/response.Body-model_AccountDemand"
+          description: OK
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+            X-Trace-ID:
+              $ref: "#/components/headers/TraceID"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+      summary: 按 ID 查看账户需求详情
+      tags:
+      - 账户需求
+    patch:
+      operationId: patchAccountDemand
+      parameters:
+      - description: 账户需求记录 ID。
+        example: 42
+        in: path
+        name: id
+        required: true
+        schema:
+          format: uint64
+          maximum: 18446744073709551615
+          minimum: 1
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            example:
+              remark: 核对完成
+              retry_count: 0
+            schema:
+              $ref: "#/components/schemas/AccountDemandWrite"
+        description: 至少传一项，未传字段保持原值，最大 16 KiB。
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/response.Body-model_AccountDemand"
+          description: OK
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+            X-Trace-ID:
+              $ref: "#/components/headers/TraceID"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+      summary: 修改账户需求
+      tags:
+      - 账户需求
+    put:
+      operationId: updateAccountDemand
+      parameters:
+      - description: 账户需求记录 ID。
+        example: 42
+        in: path
+        name: id
+        required: true
+        schema:
+          format: uint64
+          maximum: 18446744073709551615
+          minimum: 1
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            example:
+              remark: 核对完成
+              retry_count: 0
+            schema:
+              $ref: "#/components/schemas/AccountDemandWrite"
+        description: 至少传一项，未传字段保持原值，最大 16 KiB。
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/response.Body-model_AccountDemand"
+          description: OK
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+            X-Trace-ID:
+              $ref: "#/components/headers/TraceID"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+      summary: 修改账户需求
+      tags:
+      - 账户需求
+  /api/v1/account-insights:
+    get:
+      description: |-
+        默认按页码返回对象。仅使用 limit 或 before_id 进行分页时返回数组。
+        page 与 limit 同传时仍返回对象。每个参数最多出现一次，不接受未知参数。
+      operationId: listAccountInsights
+      parameters:
+      - description: 游标上界，不包含该记录。0 表示从最新记录开始，不能与 page 或 page_size 同传。
+        in: query
+        name: before_id
+        schema:
+          format: uint64
+          maximum: 18446744073709551615
+          minimum: 0
+          type: integer
+      - description: 保留前导零，省略或为空时查询所有账户。
+        example: "001"
+        in: query
+        name: code
+        schema:
+          maxLength: 100
+          type: string
+      - description: 游标模式每次返回的最大条数，默认 20。与 page 同传时作为每页条数。
+        in: query
+        name: limit
+        schema:
+          maximum: 100
+          minimum: 1
+          type: integer
+      - description: 页码模式从第 1 页开始。不能与 before_id 同传。
+        in: query
+        name: page
+        schema:
+          minimum: 1
+          type: integer
+      - description: 页码模式每页条数，默认 20。不能与 limit 或 before_id 同传。
+        in: query
+        name: page_size
+        schema:
+          maximum: 100
+          minimum: 1
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: "#/components/schemas/response.Body-service_AccountInsightPage"
+                - $ref: "#/components/schemas/response.Body-array_model_AccountInsight"
+          description: OK
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+            X-Trace-ID:
+              $ref: "#/components/headers/TraceID"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+      summary: 按记录 ID 倒序查询账户报表
+      tags:
+      - 账户报表
+  /api/v1/account-insights/{id}:
+    get:
+      operationId: getAccountInsight
+      parameters:
+      - description: 账户报表列表返回的记录 ID。
+        example: 100
+        in: path
+        name: id
+        required: true
+        schema:
+          format: uint64
+          maximum: 18446744073709551615
+          minimum: 1
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/response.Body-model_AccountInsight"
+          description: OK
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+            X-Trace-ID:
+              $ref: "#/components/headers/TraceID"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+      summary: 查询单条账户报表详情
+      tags:
+      - 账户报表
+  /api/v1/proxies:
+    get:
+      operationId: listProxies
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/response.Body-array_proxypool_Status"
+          description: OK
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+            X-Trace-ID:
+              $ref: "#/components/headers/TraceID"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+      summary: 列出当前进程的代理和冷却状态
+      tags:
+      - 代理管理
+    post:
+      description: 请求体最大 16 KiB。重复添加同一地址时保留原有 ID 和健康状态。
+      operationId: addProxy
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/request.ProxyInput"
+              summary: body
+              description: 代理地址
+        description: 代理地址
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/response.Empty"
+          description: OK
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+            X-Trace-ID:
+              $ref: "#/components/headers/TraceID"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+      summary: 添加代理
+      tags:
+      - 代理管理
+  /api/v1/proxies/{id}:
+    delete:
+      operationId: removeProxy
+      parameters:
+      - description: 从当前进程的代理列表获取，重启后需重新查询。
+        example: 1
+        in: path
+        name: id
+        required: true
+        schema:
+          format: uint64
+          maximum: 18446744073709551615
+          minimum: 1
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/response.Empty"
+          description: OK
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+            X-Trace-ID:
+              $ref: "#/components/headers/TraceID"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "500":
+          $ref: "#/components/responses/Error500"
+        "503":
+          $ref: "#/components/responses/Error503"
+      summary: 按 ID 删除当前进程中的代理
+      tags:
+      - 代理管理
+  /healthz:
+    get:
+      description: 不查询数据库，不检查代理端点。
+      operationId: getHealth
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/response.Body-handler_HealthStatus"
+          description: OK
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestID"
+            X-Trace-ID:
+              $ref: "#/components/headers/TraceID"
+      security: []
+      summary: 检查 HTTP 服务
+      tags:
+      - 系统
+openapi: 3.1.0
+security:
+- adminToken: []
+tags:
+- name: 系统
+- name: 账户需求
+- name: 账户报表
+- name: 代理管理
+servers:
+- description: 本机默认地址
+  url: http://127.0.0.1:8080

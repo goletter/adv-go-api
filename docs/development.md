@@ -29,6 +29,7 @@
 
 ```text
 main.go                     API 入口
+cmd/openapi/                用 Swaggo 生成 OpenAPI JSON 和 YAML，核对路由
 docs/                       接口、配置、开发与运维文档
 deploy/docker/              镜像构建、Compose 部署和环境变量示例
 internal/
@@ -83,10 +84,12 @@ examples/                   Facebook、TikTok 独立示例
 1. 在 `internal/service` 实现业务规则。涉及数据库时，在 `internal/model` 定义记录和查询条件，在 `internal/repository` 实现查询。只使用内存的功能可参考代理模块。
 2. 在 `internal/request` 校验入参，在 `internal/handler` 调用业务服务并返回统一响应。
 3. 在 `router.Handlers` 添加处理器字段，在 `internal/bootstrap/router.go` 组装依赖。为已有模块增加方法时通常可以复用现有处理器。
-4. 在 `internal/router/v1.go` 注册管理接口。公开接口单独注册到 `router.New` 的 `root`。目前只启用 v1，`v2.go` 保留示例，启用时需在 `router.New` 显式调用 `registerV2`。
+4. 在 `internal/router/v1.go` 注册管理接口。公开接口注册到 [registerRoutes](../internal/router/router.go) 的 `root`。目前只启用 v1，`v2.go` 保留示例，启用时需在 `registerRoutes` 显式调用 `registerV2`。
 5. 用 `net/http/httptest` 构造请求，检查正常请求、缺少令牌、参数错误和业务边界的响应。
 
-同步修改 [OpenAPI](openapi.yaml) 和[接口说明](api.md)。涉及分页时分别检查对象和数组两种返回结构，避免旧客户端解析失败。
+参考[代理接口](../internal/handler/proxy.go)编写 Swaggo 注释。用 `@Param` 声明入参，`@Success` 引用 `response.Body[类型]` 或 `response.Empty`，`@Failure 400,404` 可合并业务错误码。生成器统一补充响应头，以及管理接口的 Bearer 鉴权和 401、500、503 响应。
+
+执行 `go run ./cmd/openapi` 核对路由并生成文档，提交 [openapi.yaml](openapi.yaml) 后可[导入 Apifox](README.md#导入-apifox)。项目在 `go.mod` 固定 Swaggo v2 候选版以生成 OpenAPI 3.1。涉及调用方式变化时，同步更新[接口说明](api.md)。
 
 ## 数据库查询示例
 
@@ -113,9 +116,9 @@ func listTables(ctx context.Context, db *gorm.DB) ([]string, error) {
 
 ```sh
 go build -o /tmp/adv-api main.go
-go test -race ./internal/... ./pkg/...
+go test -race ./cmd/... ./internal/... ./pkg/...
 go vet main.go
-go vet ./internal/... ./pkg/...
+go vet ./cmd/... ./internal/... ./pkg/...
 ```
 
 上述构建和测试无需 MySQL。接口验证步骤见[本地联调](README.md#本地联调)。连接[独立测试库](configuration.md#mysql)后，可从报表列表中取一条记录的 `id` 调用[详情接口](api.md#账户报表详情)，核对详情的 `data` 与该列表项是否一致。

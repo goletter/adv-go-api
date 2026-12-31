@@ -7,8 +7,18 @@ import (
 	"adv/internal/response"
 )
 
+type HealthStatus struct {
+	Status string `json:"status" enums:"ok" example:"ok"`
+}
+
+// @Summary 检查 HTTP 服务
+// @Description 不查询数据库，不检查代理端点。
+// @ID getHealth
+// @Tags 系统
+// @Success 200 {object} response.Body[HealthStatus]
+// @Router /healthz [get]
 func Health(w http.ResponseWriter, _ *http.Request) {
-	response.OK(w, map[string]string{"status": "ok"})
+	response.OK(w, HealthStatus{Status: "ok"})
 }
 
 func NotFound(w http.ResponseWriter, _ *http.Request) {

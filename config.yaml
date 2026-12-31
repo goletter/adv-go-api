@@ -11,7 +11,7 @@ server:
 
 auth:
   # 建议用 ADV_ADMIN_TOKEN 注入。留空时禁用管理接口。
-  admin_token: "ddssdsdsdsdsdssdsd"
+  admin_token: "dsdsdsdsdsdsdsdsdss"
 
 mysql:
   # 按实际环境覆盖用户名、库名和地址，可用 -mysql-enabled=false 临时关闭。

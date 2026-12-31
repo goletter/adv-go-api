@@ -25,10 +25,10 @@ type Query[F any] struct {
 
 type Page[T any] struct {
 	List       []T   `json:"list"`
-	Page       int   `json:"page"`
-	PageSize   int   `json:"page_size"`
-	Total      int64 `json:"total"`
-	TotalPages int64 `json:"total_pages"`
+	Page       int   `json:"page" minimum:"1" example:"1"`
+	PageSize   int   `json:"page_size" minimum:"1" maximum:"100" example:"20"`
+	Total      int64 `json:"total" minimum:"0" format:"int64"`
+	TotalPages int64 `json:"total_pages" minimum:"0" format:"int64"`
 }
 
 // Source 的统计和列表使用同一份筛选条件，排序由数据源决定。
